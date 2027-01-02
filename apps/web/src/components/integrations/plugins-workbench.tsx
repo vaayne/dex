@@ -60,7 +60,7 @@ export function UploadButtons({ pending, upload }: { pending: boolean; upload: (
             aria-label={`Upload ${label}`}
             variant="outline"
             size="sm"
-            className="max-sm:min-h-11"
+            className="max-lg:min-h-11"
             disabled={pending}
             onClick={() => ref.current?.click()}
           >
@@ -444,8 +444,8 @@ function PluginRow({
   });
 
   return (
-    <li className="space-y-3 p-3 sm:p-4">
-      <div className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <li className="space-y-3 p-3 lg:p-4">
+      <div className="grid grid-cols-[1fr_auto] items-center gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="min-w-0">
           <h3 className="break-all font-medium">
             {manifest?.events && !detail ? (
@@ -473,7 +473,7 @@ function PluginRow({
               .join(" · ")}
           </p>
         </div>
-        <div className="col-span-2 row-start-2 break-words text-sm text-muted-foreground sm:col-span-1 sm:col-start-2 sm:row-start-1">
+        <div className="col-span-2 row-start-2 break-words text-sm text-muted-foreground lg:col-span-1 lg:col-start-2 lg:row-start-1">
           {!plugin && builtin ? (
             builtin.events?.view ? (
               "Subscribe to a feed"

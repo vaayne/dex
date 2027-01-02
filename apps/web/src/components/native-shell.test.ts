@@ -31,6 +31,7 @@ const agent = "DexWorkspace/1 DexPlatform/macOS DexShell/2";
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -143,7 +144,18 @@ test.each(["Android", "iOS"])(
 
 test("the Web header is read-only and Board precedes the tools menu", async () => {
   // Given a signed-in browser chat with the Local Runner.
+  const matchMedia = (query: string) => ({
+    matches: query === "(min-width: 64rem)",
+    addEventListener() {},
+    removeEventListener() {},
+  });
+
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
+  vi.stubGlobal("matchMedia", matchMedia);
+  vi.stubGlobal("window", {
+    location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
+    matchMedia,
+  });
   const root = createRootRoute({ component: Shell });
   const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
   const main = createRoute({ getParentRoute: () => bot, path: "/", component: () => null });
@@ -213,7 +225,18 @@ test("the Web header is read-only and Board precedes the tools menu", async () =
 });
 
 test("desktop task session header merges task key, status, and single title without a second bar", async () => {
+  const matchMedia = (query: string) => ({
+    matches: query === "(min-width: 64rem)",
+    addEventListener() {},
+    removeEventListener() {},
+  });
+
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
+  vi.stubGlobal("matchMedia", matchMedia);
+  vi.stubGlobal("window", {
+    location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
+    matchMedia,
+  });
   const root = createRootRoute({ component: Shell });
   const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
 
@@ -325,10 +348,10 @@ test.each([
 });
 
 test.each(["macOS", "iOS", "Android"])(
-  "native %s with DexNativeNav/1 hides Web Sidebar and MobileTabBar",
+  "native %s with legacy DexNativeNav/1 still renders the unified Web shell",
   async (platform) => {
     vi.stubGlobal("navigator", {
-      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexShell/2 DexNativeNav/1`,
+      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexShell/2 DexNativeNav/1 DexPhoneChats/1`,
     });
     vi.stubGlobal("window", {
       location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
@@ -353,8 +376,7 @@ test.each(["macOS", "iOS", "Android"])(
       ),
     );
 
-    expect(html).toContain('data-native-nav="true"');
+    expect(html).not.toContain('data-native-nav="true"');
     expect(html).not.toContain('aria-label="Primary navigation"');
-    expect(html).not.toContain('aria-label="Hide sidebar"');
   },
 );

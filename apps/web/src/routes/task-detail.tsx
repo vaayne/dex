@@ -269,7 +269,7 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
       </div>
 
       {sessionTarget ? (
-        <div className="sticky bottom-0 -mx-3.5 border-t border-border bg-sidebar px-3.5 py-2 sm:hidden">
+        <div className="sticky bottom-0 -mx-3.5 border-t border-border bg-sidebar px-3.5 py-2 lg:hidden">
           <Link
             to="/b/$botId/s/$sessionId"
             params={sessionTarget}
@@ -561,7 +561,7 @@ function TaskStructuredSections({ task }: { task: TaskSummary }) {
       ) : null}
 
       {hasGoal || hasCriteria ? (
-        <div className={cn("grid grid-cols-1 gap-3 sm:gap-4", hasGoal && hasCriteria && "md:grid-cols-2")}>
+        <div className={cn("grid grid-cols-1 gap-3 lg:gap-4", hasGoal && hasCriteria && "lg:grid-cols-2")}>
           {hasGoal ? (
             <section
               aria-label="Goal"
@@ -1450,7 +1450,7 @@ function TaskNoteForm({
                 title="Attach files"
                 disabled={busy}
                 onClick={() => picker.current?.click()}
-                className="text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
+                className="text-muted-foreground max-lg:size-11 pointer-coarse:size-11"
               >
                 <Plus className="size-4" />
               </Button>
@@ -1470,7 +1470,7 @@ function TaskNoteForm({
               type="submit"
               size="sm"
               disabled={!canSend}
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="max-lg:min-h-11 pointer-coarse:min-h-11"
             >
               Send
             </Button>

@@ -88,6 +88,12 @@
   padding-bottom: var(--dex-safe-bottom, env(safe-area-inset-bottom, 0px));
   padding-left: var(--dex-safe-left, env(safe-area-inset-left, 0px));
 }
+html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"]
+  .desktop-view[data-layout="full"]
+  .desktop-tools {
+  min-height: max(36px, var(--dex-titlebar-height));
+  padding-left: max(16px, calc(var(--dex-traffic-light-width) + 4px));
+}
 .desktop-host:has([data-layout="sheet"]) {
   flex-direction: column-reverse;
 }
@@ -119,7 +125,7 @@
     transform: rotate(90deg);
   }
 }
-@media (orientation: portrait), (max-width: 760px) {
+@media (width < 64rem) {
   .desktop-host {
     flex-direction: column-reverse;
   }
@@ -162,7 +168,7 @@
 .desktop-view:has(.desktop-grip) {
   padding-left: 12px;
 }
-@media (orientation: portrait), (max-width: 760px) {
+@media (width < 64rem) {
   .desktop-view:has(.desktop-grip) {
     padding-left: 0;
     padding-bottom: 12px;

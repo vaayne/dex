@@ -233,27 +233,8 @@ test("Android opens Settings on a phone and keeps General controls available in 
     });
   });
   await app.open("/settings");
-  const general = screen.getByRole("link", "General", { exact: true });
-
-  await expect(general).toBeVisible();
-
-  const bounds = () =>
-    browser.evaluate(() => {
-      const pane = document.querySelector("main")!.getBoundingClientRect();
-      const link = document.querySelector('a[aria-label="General"]')!;
-      const card = link.parentElement!.getBoundingClientRect();
-      const row = link.getBoundingClientRect();
-
-      const gutters = (rect: DOMRect) => [
-        Math.round(rect.left - pane.left),
-        Math.round(pane.right - rect.right),
-      ];
-
-      return { pane: pane.width, card: gutters(card), link: gutters(row) };
-    });
-
-  expect(await bounds()).toEqual({ pane: 600, card: [16, 16], link: [16, 16] });
-  await general.click();
+  await expect(browser).toHaveURL("/settings/general");
+  await expect(screen.getByRole("navigation", "Settings pages")).toBeVisible();
   await browser.setViewport({ width: 755, height: 520 });
   await expect(browser).toHaveURL("/settings/general");
   await expect(screen.getByRole("heading", "Appearance", { exact: true })).toBeVisible();
@@ -261,8 +242,10 @@ test("Android opens Settings on a phone and keeps General controls available in 
   await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
   await screen.getByRole("button", /^(Choose|Change) model$/).click();
   await screen.getByRole("option", /think/i).click();
-  await expect(screen.getByRole("button", "High", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Default", { exact: true }).press("Escape");
+  const thinkingSlider = screen.getByRole("slider", "Thinking level for think");
+  await expect(thinkingSlider).toBeVisible();
+  await expect(browser.locator('[data-testid="thinking-level-slider"] [data-value="high"]')).toBeVisible();
+  await thinkingSlider.press("Escape");
 });
 
 test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {
@@ -673,8 +656,9 @@ for (const [agent, host] of [
     await expect
       .poll(context)
       .toEqual({ host, focus: host === "macos" ? "true" : null, geometry: expectedGeometry });
-    const mobile = host === "ios" || host === "android";
-    await expect.poll(paneHeight).toBe(initialHeight - (mobile ? 47 + 34 : 0));
+    // Unified safe-area padding applies across native hosts; desktop already has a 10px inset per edge.
+    const extraSafeInset = native ? Math.max(10, 47) + Math.max(10, 34) - 20 : 0;
+    await expect.poll(paneHeight).toBe(initialHeight - extraSafeInset);
     await send("dex-native-geometry", { top: -2 });
     await focus("false");
     expect(await context()).toEqual({

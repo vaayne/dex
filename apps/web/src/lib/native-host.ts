@@ -28,17 +28,7 @@ type HostMessage =
       recall?: boolean;
     }
   | { op: "tailRemoteExternal"; url: string }
-  | { op: "ready"; embedded: false; nativeNav?: boolean; phoneChats?: boolean }
-  | {
-      op: "routeState";
-      path: string;
-      tabRoot: boolean;
-      overlays: number;
-      providerErrors: number;
-      boardAttentionInWeb?: boolean;
-      dirtyBots?: string[];
-    }
-  | { op: "toggleSidebar" }
+  | { op: "ready"; embedded: false }
   | { op: "canGoBack"; canGoBack: boolean }
   | { op: "authRequired" }
   | { op: "unready" }
@@ -190,26 +180,10 @@ export function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(platform) || /Mac OS X|Macintosh|iPhone|iPad|iPod/i.test(ua);
 }
 
-export function isNativeMobileThinShell() {
-  return isNativeThinShell() && isNativeMobile();
-}
-
 export function isNativeThinShell(userAgent?: string): boolean {
   const tokens = agentTokens(userAgent);
 
   return tokens.includes("DexWorkspace/1") && tokens.includes("DexShell/2");
-}
-
-export function supportsPhoneChats(userAgent?: string): boolean {
-  return (
-    isNativeMobile(userAgent) &&
-    supportsNativeNav(userAgent) &&
-    agentTokens(userAgent).includes("DexPhoneChats/1")
-  );
-}
-
-export function supportsNativeNav(userAgent?: string): boolean {
-  return isNativeThinShell(userAgent) && agentTokens(userAgent).includes("DexNativeNav/1");
 }
 
 export function hasNativeBridge(userAgent?: string): boolean {
@@ -218,10 +192,6 @@ export function hasNativeBridge(userAgent?: string): boolean {
 
 export function supportsNativeTailRemoteRecall(userAgent?: string): boolean {
   return isNativeThinShell(userAgent) && agentTokens(userAgent).includes("DexTailRemoteRecall/1");
-}
-
-export function isNarrowNativeDesktop(userAgent?: string): boolean {
-  return isNativeMobile(userAgent) && Math.min(screen.width, screen.height) < 700;
 }
 
 export const ArtifactPreviewVisibility = createContext(true);
@@ -365,7 +335,6 @@ export function applyNativeShellClass(root = globalThis.document?.documentElemen
   root.dataset.host = host;
   root.classList.toggle("dex-native", native);
   root.classList.toggle("dex-thin-shell", isNativeThinShell(userAgent));
-  root.classList.toggle("dex-mobile", host === "ios" || host === "android");
 
   const location = globalThis.window?.location;
   root.classList.toggle(
@@ -461,8 +430,6 @@ const features = z.object({
 });
 
 export const hostCapabilitiesSchema = features.extend({
-  shell: z.enum(["iphone", "ipad", "androidPhone", "androidTablet", "mac"]),
-  navigation: z.enum(["tabs", "split", "rail", "drawer"]),
   touch: z.boolean(),
   dynamicType: z.number().positive(),
 });
@@ -471,46 +438,15 @@ type HostFeatures = z.infer<typeof features>;
 
 type NativeCapabilities = z.infer<typeof hostCapabilitiesSchema>;
 
-const navGeometrySchema = z.object({
-  nativeNav: z.boolean().optional().catch(undefined),
-  sidebarOpen: z.boolean().optional().catch(undefined),
-});
-
-export type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
-  shell: NativeCapabilities["shell"] | "web";
+export type HostCapabilities = NativeCapabilities & {
   safeArea: { top: number; right: number; bottom: number; left: number };
   keyboardHeight: number;
-  nativeNav?: boolean;
-  sidebarOpen?: boolean;
 };
 
 let injected: HostCapabilities | undefined;
 const readCapabilities = () => injected;
 let nativeKeyboardHeight = 0;
 const readKeyboardHeight = () => nativeKeyboardHeight;
-
-export type NativeNavSnapshot = { active: boolean; sidebarOpen: boolean };
-
-let nativeNavSnapshot: NativeNavSnapshot = { active: false, sidebarOpen: true };
-
-function computeNativeNavSnapshot() {
-  const active = injected?.nativeNav ?? supportsNativeNav();
-  const sidebarOpen = injected?.sidebarOpen ?? !isNativeMobile();
-
-  if (nativeNavSnapshot.active !== active || nativeNavSnapshot.sidebarOpen !== sidebarOpen) {
-    nativeNavSnapshot = { active, sidebarOpen };
-  }
-
-  return nativeNavSnapshot;
-}
-
-export function useNativeNav() {
-  return useSyncExternalStore(subscribeToHost, computeNativeNavSnapshot, computeNativeNavSnapshot);
-}
-
-export function requestNativeSidebarToggle() {
-  postNativeHost({ op: "toggleSidebar" });
-}
 
 export function useNativeKeyboardHeight() {
   return useSyncExternalStore(subscribeToHost, readKeyboardHeight, readKeyboardHeight);
@@ -535,21 +471,10 @@ export function hostCapabilities(): HostCapabilities {
   const touch =
     isNativeMobile() || (platform === "web" && !!globalThis.matchMedia?.("(pointer: coarse)").matches);
 
-  const width = globalThis.innerWidth ?? 0;
-  const wide = width === 0 || width >= 640;
   const style = globalThis.document && globalThis.getComputedStyle?.(document.documentElement);
 
   const inset = (edge: string) =>
     Number.parseFloat(style?.getPropertyValue(`--dex-browser-${edge}`) ?? "") || 0;
-
-  const shell = {
-    macos: "mac",
-    web: "web",
-    ios: wide ? "ipad" : "iphone",
-    android: wide ? "androidTablet" : "androidPhone",
-  } as const;
-
-  const narrow = isNativeMobile() && width ? "tabs" : "drawer";
 
   return {
     revealArtifact: localMac,
@@ -558,8 +483,6 @@ export function hostCapabilities(): HostCapabilities {
     htmlPreview:
       bridge && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
     artifactViewer: bridge && tokens.includes("DexArtifactViewer/1"),
-    shell: !width && isNativeMobile() ? "web" : shell[platform],
-    navigation: wide ? "split" : narrow,
     touch,
     safeArea: { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") },
     dynamicType: 1,
@@ -590,20 +513,13 @@ function geometry(event: Event) {
   const keyboardChanged = nativeKeyboardHeight !== keyboard;
   nativeKeyboardHeight = keyboard;
   const next = hostCapabilitiesSchema.safeParse(event.detail);
-  const nav = navGeometrySchema.safeParse(event.detail);
 
   if (next.success) {
-    const updated: HostCapabilities = {
+    injected = {
       ...next.data,
       safeArea: { top, right, bottom, left },
       keyboardHeight: keyboard,
     };
-
-    if (nav.success && nav.data.nativeNav !== undefined) updated.nativeNav = nav.data.nativeNav;
-
-    if (nav.success && nav.data.sidebarOpen !== undefined) updated.sidebarOpen = nav.data.sidebarOpen;
-
-    injected = updated;
   }
 
   if (next.success || keyboardChanged) notifyHostListeners();
@@ -701,11 +617,7 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
 
   function ready() {
     clearGeometry();
-    postNativeHost(
-      supportsNativeNav()
-        ? { op: "ready", embedded: false, nativeNav: true, phoneChats: supportsPhoneChats() || undefined }
-        : { op: "ready", embedded: false },
-    );
+    postNativeHost({ op: "ready", embedded: false });
     handlers.onReady?.();
   }
 

@@ -57,6 +57,10 @@ test("phone Back returns from Artifact detail to the originating child Session",
     await expect(screen.getByRole("region", "Artifact detail")).toBeVisible();
 
     await browser.evaluate(() => history.back());
+    await expect(browser).toHaveURL("/artifacts");
+    await expect(screen.getByRole("region", "Artifact detail")).toHaveCount(0);
+
+    await browser.evaluate(() => history.back());
     await expect(browser).toHaveURL(session);
     await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
   } finally {
@@ -438,11 +442,11 @@ test("phone header Back closes Versions, detail and Artifacts in order", async (
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/iOS DexShell/2 DexNativeNav/1 DexPhoneChats/1",
+      value: "DexWorkspace/1 DexPlatform/iOS DexShell/2",
     });
     Object.assign(window, { __dexHostToken: "phone-artifacts", dexHost: { postMessage() {} } });
   });
-  await app.open("/bots");
+  await app.open("/b/default");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
   const path = await startArtifactSession(client);
   const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
@@ -457,12 +461,12 @@ test("phone header Back closes Versions, detail and Artifacts in order", async (
     const session = `/b/default/s/${path.sessionId}`;
     await app.open(session);
     await screen.getByRole("textbox", "Message Dex").waitFor();
-    await browser.evaluate(() =>
-      window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/artifacts" })),
-    );
+    await screen.getByRole("button", /^Show sidebar/).tap();
+    const drawer = screen.getByRole("dialog", "Navigation");
+    await drawer.getByRole("link", "Artifacts", { exact: true }).tap();
     await screen.getByRole("button", { name: new RegExp(file) }).tap();
     const detail = screen.getByRole("region", "Artifact detail");
-    const back = screen.getByRole("link", "Back", { exact: true });
+    const back = screen.getByRole("button", "Back to Artifacts", { exact: true });
     await screen.getByRole("button", "Version 1 of 1").tap();
     const versions = screen.getByRole("list", "Version history");
     await expect(versions).toBeVisible();
@@ -472,7 +476,7 @@ test("phone header Back closes Versions, detail and Artifacts in order", async (
     await back.tap();
     await expect(detail).toBeHidden();
     await expect(browser).toHaveURL("/artifacts");
-    await back.tap();
+    await screen.getByRole("button", "Back", { exact: true }).tap();
     await expect(browser).toHaveURL(session);
   } finally {
     await rm(join(workspace, file), { force: true });

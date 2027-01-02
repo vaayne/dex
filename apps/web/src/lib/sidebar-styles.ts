@@ -13,6 +13,6 @@ export function sidebarGear(visible = false) {
   return cn(
     "relative mr-1 flex size-7 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground transition-colors hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:mr-2 pointer-coarse:size-11 dex-touch:size-11",
     !visible &&
-      "pointer-fine:opacity-0 group-hover/nav:opacity-100 group-has-[:focus-visible]/nav:opacity-100 dex-touch:opacity-100",
+      "pointer-fine:opacity-0 pointer-fine:group-hover/nav:opacity-100 pointer-fine:group-has-[:focus-visible]/nav:opacity-100 dex-touch:opacity-100",
   );
 }

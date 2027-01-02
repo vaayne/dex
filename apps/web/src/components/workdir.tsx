@@ -251,7 +251,7 @@ function useWorkdirForm(props: WorkdirFormProps) {
       <Button
         type="button"
         disabled={busy || !runnersLoaded || unavailable}
-        onClick={() => save.mutate({ runnerId, path: runnerId ? path.trim() : "" })}
+        onClick={() => save.mutate({ runnerId, path: hasRunner ? path.trim() : "" })}
       >
         {busy ? "Saving…" : "Apply"}
       </Button>

@@ -70,7 +70,7 @@ export function QuickAddTask({
       variant="ghost"
       aria-label="New task"
       aria-haspopup="dialog"
-      className={header ? "size-11" : "-ml-2 shrink-0 max-sm:size-11 pointer-coarse:size-11"}
+      className={header ? "size-11" : "-ml-2 shrink-0 max-lg:size-11 pointer-coarse:size-11"}
       onClick={() => {
         if (create.isPending) return;
 
@@ -83,14 +83,12 @@ export function QuickAddTask({
   );
 
   return (
-    <div className={triggerContainer ? "contents" : "space-y-2"}>
+    <div className={header ? "contents" : "space-y-2"}>
       {header ? (
         // Move only the button so resizing keeps both drafts and the open dialog mounted.
         triggerContainer ? (
           createPortal(triggerButton, triggerContainer)
-        ) : (
-          triggerButton
-        )
+        ) : null
       ) : (
         <form
           className={
@@ -125,7 +123,7 @@ export function QuickAddTask({
             className={
               withDialog
                 ? "h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
-                : cn(fieldClass, "h-9 max-sm:h-11 pointer-coarse:h-11")
+                : cn(fieldClass, "h-9 max-lg:h-11 pointer-coarse:h-11")
             }
           />
           <CreationFields kind={withDialog ? "quick" : "task"} target={target} disabled={create.isPending} />
@@ -133,7 +131,7 @@ export function QuickAddTask({
             <Button
               type="submit"
               size={withDialog ? "xs" : "default"}
-              className={withDialog ? undefined : "max-sm:h-11 pointer-coarse:h-11"}
+              className={withDialog ? undefined : "max-lg:h-11 pointer-coarse:h-11"}
               variant={selectionActive ? "default" : "accent"}
               disabled={!canSubmit}
             >
@@ -241,7 +239,7 @@ function NewTaskDialog({
             {({ id }) => (
               <Input
                 ref={titleRef}
-                className="max-sm:h-11 pointer-coarse:h-11"
+                className="max-lg:h-11 pointer-coarse:h-11"
                 id={id}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}

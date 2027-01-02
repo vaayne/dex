@@ -1,5 +1,5 @@
 import { projectBot } from "../lib/bot-scope";
-import { projectResources, useProjectRoutes } from "../lib/project-navigation";
+import { projectResources, settingsReturnState, useProjectRoutes } from "../lib/project-navigation";
 import { useCurrentCLI } from "../components/provider-quota";
 import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
@@ -87,7 +87,7 @@ import {
 import type { SlashCommand } from "../components/slash-commands";
 import { ModelPicker } from "../components/model-picker";
 import { Failure, Loading } from "../components/feedback";
-import { InsetCard, MainPane, Note, ShellContext } from "../components/page";
+import { InsetCard, MainPane, Note } from "../components/page";
 import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button } from "../components/ui/button";
 import { cn, newId } from "../lib/utils";
@@ -207,12 +207,18 @@ function Session({
 
   const projectId = confirmedSession?.projectId;
   const { resource, projectLoading } = useProjectRoutes();
-  const href = useLocation({ select: (location) => location.href });
+
+  const { pathname, href } = useLocation({
+    select: (location) => ({ pathname: location.pathname, href: location.href }),
+  });
+
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
 
-  const phoneMain = !!useContext(ShellContext).phoneTabs && (main || confirmedSession?.main === true);
-  useMarkSeen(botId, sessionId, !eventSession && (!phoneMain || visible), phoneMain);
+  // Only Bot Main uses preview-driven mark-seen when visible; Project Main keeps ordinary Session semantics.
+  const isBotMain = main || confirmedSession?.main === true;
+
+  useMarkSeen(botId, sessionId, !eventSession && (!isBotMain || visible), isBotMain);
 
   const refetchSession = session.refetch;
 
@@ -1077,6 +1083,7 @@ function Session({
               <Link
                 className="inline-flex items-center font-medium text-sidebar-accent-foreground underline dex-touch-row"
                 to="/settings/providers"
+                state={settingsReturnState(pathname, href)}
               >
                 Add a provider
               </Link>
@@ -1216,7 +1223,7 @@ function Session({
   return (
     <section
       data-chat-width={chatWidth}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sidebar lg:bg-card"
     >
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
@@ -1270,8 +1277,8 @@ function Session({
             {hasSession && !eventSession ? (
               <div
                 className={cn(
-                  "shrink-0 px-4 pb-3 pt-2 sm:px-6 sm:pb-5 sm:pt-3",
-                  !blank && "bg-sidebar sm:bg-card",
+                  "shrink-0 px-4 pb-3 pt-2 lg:px-6 lg:pb-5 lg:pt-3",
+                  !blank && "bg-sidebar lg:bg-card",
                   openQuestion && "flex max-h-full flex-col overflow-y-auto",
                   blank && "flex min-h-0 flex-1 flex-col overflow-y-auto",
                 )}
@@ -1314,7 +1321,7 @@ function Session({
                         <Link
                           to="/projects/$projectId/settings"
                           params={{ projectId }}
-                          state={{ settingsFrom: href }}
+                          state={{ returnTo: href }}
                           className={welcomeLinkClass}
                         >
                           <span className="font-medium">Project settings</span>

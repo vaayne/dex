@@ -152,7 +152,7 @@ export function SecretsWorkbench({
   const opStatus = onePasswordQuery.data ? onePasswordStatus(onePasswordQuery.data) : undefined;
 
   return (
-    <div ref={list} className="space-y-6 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div ref={list} className="space-y-6 pb-20 pointer-coarse:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         Secrets
       </h2>

@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Eye, Search, Sparkles, X } from "lucide-react";
 import {
@@ -13,6 +13,7 @@ import { findModelChoice, saveModel, thinkingNames } from "../lib/bot";
 import { useBotId } from "../lib/bot-scope";
 import { instructionsDirty } from "../lib/instructions";
 import { useNativeBackOverlay } from "../lib/native-host";
+import { settingsReturnState } from "../lib/project-navigation";
 import { cn } from "../lib/utils";
 import {
   composerPopoverContentClassName,
@@ -646,6 +647,10 @@ function ModelList({
   onPick: (pick: ModelPick, sameSelection: boolean) => void;
   onLeave: () => void;
 }) {
+  const { pathname, href } = useLocation({
+    select: (location) => ({ pathname: location.pathname, href: location.href }),
+  });
+
   const botId = useBotId();
   const settings = useQuery(getSettingsOptions());
   const botQuery = useQuery({ ...getBotOptions({ path: { botId } }), enabled: !override });
@@ -705,6 +710,7 @@ function ModelList({
         <Link
           className="font-medium text-sidebar-accent-foreground underline"
           to="/settings/providers"
+          state={settingsReturnState(pathname, href)}
           onClick={onLeave}
         >
           Add a provider

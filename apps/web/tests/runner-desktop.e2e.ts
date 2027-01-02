@@ -584,22 +584,23 @@ test("native desktop split view keeps switcher unobstructed and toggles fullscre
     await expect.poll(() => view.getAttribute("data-layout")).toBe("split");
     expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(1);
 
-    // Regression: on an 800x600 narrow desktop window dragged to 32% split (~256px),
-    // all toolbar actions (including Close desktop) stay inside the viewport and Switch connection works.
-    await page.setViewportSize({ width: 800, height: 600 });
+    // Regression: on a 1024x600 narrow desktop window (the narrowest desktop split width)
+    // dragged to 32% split, all toolbar actions (including Close desktop) stay inside the viewport
+    // and Switch connection works.
+    await page.setViewportSize({ width: 1024, height: 600 });
     const grip = view.getByRole("separator", { name: "Resize desktop", exact: true });
     await grip.waitFor();
     const gripBox = (await grip.boundingBox())!;
     await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(790, gripBox.y + gripBox.height / 2);
+    await page.mouse.move(1014, gripBox.y + gripBox.height / 2);
     await page.mouse.up();
 
     await expect
       .poll(async () => {
         const box = await view.boundingBox();
 
-        return Boolean(box && box.width <= 270);
+        return Boolean(box && box.width <= 340);
       })
       .toBe(true);
 
@@ -611,7 +612,7 @@ test("native desktop split view keeps switcher unobstructed and toggles fullscre
 
     for (const btnBox of buttonBoxes) {
       expect(btnBox).toBeTruthy();
-      expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(800);
+      expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(1024);
     }
 
     await view.getByRole("button", { name: "Switch connection", exact: true }).click();
@@ -636,6 +637,12 @@ test("native desktop split view keeps switcher unobstructed and toggles fullscre
         );
       })
       .toBe(true);
+
+    // Shrinking below 64rem (800x600) switches cleanly to mobile full-screen without reconnecting.
+    const urlCountBeforeMobile = (await readTailRemoteMessages(page)).filter((m) => m.url).length;
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect.poll(() => view.getAttribute("data-layout")).toBe("full");
+    expect((await readTailRemoteMessages(page)).filter((m) => m.url).length).toBe(urlCountBeforeMobile);
 
     await view.getByRole("button", { name: "Close desktop", exact: true }).click();
     await expect.poll(() => view.count()).toBe(0);

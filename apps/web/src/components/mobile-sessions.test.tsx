@@ -81,21 +81,14 @@ const taskSession: Session = {
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function renderChatShell({
-  phone,
-  desktop,
-  entry = "/b/default",
-}: {
-  phone: boolean;
-  desktop: boolean;
-  entry?: string;
-}) {
+async function renderChatShell({ desktop, entry = "/b/default" }: { desktop: boolean; entry?: string }) {
   const matchMedia = (query: string) => ({
-    matches: query === "(width < 40rem)" ? phone : query.includes("min-width: 1024px") ? desktop : false,
+    matches: query === "(min-width: 64rem)" ? desktop : false,
     addEventListener() {},
     removeEventListener() {},
   });
@@ -189,21 +182,20 @@ async function renderBoardPage() {
 }
 
 describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
-  test.each([
-    { phone: false, desktop: true },
-    { phone: false, desktop: false },
-    { phone: true, desktop: false },
-  ])("Board stays available without a Runner on %o", async (layout) => {
-    const html = await renderChatShell(layout);
-    const header = html.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
-    expect(header).toContain('aria-controls="chat-session-rail"');
-    expect(header).not.toContain("Remote desktop");
-    expect(header).not.toContain('aria-label="More"');
-    expect(header).not.toContain(">Board<");
-  });
+  test.each([{ desktop: true }, { desktop: false }])(
+    "Board stays available without a Runner on %o",
+    async (layout) => {
+      const html = await renderChatShell(layout);
+      const header = html.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+      expect(header).toContain('aria-controls="chat-session-rail"');
+      expect(header).not.toContain("Remote desktop");
+      expect(header).not.toContain('aria-label="More"');
+      expect(header).not.toContain(">Board<");
+    },
+  );
 
   test("phone Chat header stays single-line without Task bar or subtitles while desktop keeps Main link", async () => {
-    const phoneHtml = await renderChatShell({ phone: true, desktop: false });
+    const phoneHtml = await renderChatShell({ desktop: false });
 
     const phoneHeader = phoneHtml.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
 
@@ -213,7 +205,6 @@ describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
     expect(phoneHeader).not.toContain('href="/b/default/bot"');
 
     const phoneChildHtml = await renderChatShell({
-      phone: true,
       desktop: false,
       entry: "/b/default/s/12",
     });
@@ -226,7 +217,6 @@ describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
     expect(phoneChildHeader).not.toContain(">Dex</span>");
 
     const phoneTaskHtml = await renderChatShell({
-      phone: true,
       desktop: false,
       entry: "/b/default/s/13",
     });
@@ -241,7 +231,6 @@ describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
     expect(phoneTaskHeader).not.toContain("Mobile header slimming");
 
     const desktopChildHtml = await renderChatShell({
-      phone: false,
       desktop: true,
       entry: "/b/default/s/12",
     });
@@ -273,6 +262,7 @@ describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
                 loading={false}
                 onRetry={() => {}}
                 onNavigate={() => {}}
+                onOpenCreate={() => {}}
               />
             </WorkProvider>
           </AppProvider>
@@ -290,12 +280,12 @@ describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
 
     expect(html).toContain(">Board</h2>");
     expect(html).toContain('aria-label="Close Board"');
-    expect(html.match(/aria-label="Filter Board by Bot"/g)?.length ?? 0).toBe(0);
+    expect(html.match(/aria-label="Filter Board by Bot"/g)?.length ?? 0).toBe(1);
     const add = html.match(/<button[^>]*aria-label="New task or session"[^>]*>/)?.[0];
     expect(add).toBeDefined();
     expect(add?.includes(" disabled=")).toBe(botId === "missing");
     expect(html).not.toContain("data-session-rail-mobile-filter");
-    expect(html).toContain("max-sm:size-11");
+    expect(html).toContain("max-lg:size-11");
   });
 
   test("standalone Board page stays Tasks-only without an extra Sessions section", async () => {

@@ -149,7 +149,7 @@ export function IntegrationsPage({
             variant="ghost"
             size="icon"
             aria-label={addLabel}
-            className="size-11 sm:hidden"
+            className="size-11 lg:hidden"
             onClick={(event) => {
               if (mode === "mcp") return openMcp(event.currentTarget);
               mcpTrigger.current = event.currentTarget;
@@ -163,7 +163,7 @@ export function IntegrationsPage({
             variant="ghost"
             size="icon"
             aria-label="New skill"
-            className="size-11 sm:hidden"
+            className="size-11 lg:hidden"
             onClick={() => setCreateSkillOpen(true)}
           >
             <Plus aria-hidden />
@@ -173,7 +173,7 @@ export function IntegrationsPage({
             variant="ghost"
             size="icon"
             aria-label="Add secret"
-            className="size-11 sm:hidden"
+            className="size-11 lg:hidden"
             onClick={() => setCreateSecretOpen(true)}
           >
             <Plus aria-hidden />

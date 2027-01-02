@@ -121,19 +121,17 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect.poll(async () => (await readActivity())?.runningChannels).toBe(1);
     expect((await readActivity())?.activeSessions).toBe(0);
     await app.open("/bots");
-    await expect(screen.getByRole("searchbox", "Search bots")).toHaveCount(0);
+    await expect(screen.getByRole("searchbox", "Search bots")).toBeVisible();
     await expect(browser.locator('ul[aria-label="Bots"]')).toBeVisible();
 
-    // A connected channel can stay idle. The name is vertically centered beside the static 40px avatar in a single column.
+    // A connected channel can stay idle on the unified Bots directory with its activity summary visible.
     await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
     await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
-    await expect(row).not.toContainText("running channel");
-    const { y, height } = (await row.boundingBox())!;
-    const label = (await row.getByText(bot.name, { exact: true }).boundingBox())!;
+    await expect(row).toContainText("1 running channel");
+    const { height } = (await row.boundingBox())!;
     expect(height).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(y + height / 2 - (label.y + label.height / 2))).toBeLessThanOrEqual(1);
 
-    // When a real Session starts, the avatar animates and its status stays available to screen readers.
+    // When a real Session starts, the avatar animates and the shared Running status pill appears.
     const { data: session } = await createBotSession({ client, path, throwOnError: true });
     await sendMessage({
       client,
@@ -147,9 +145,8 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     await expect.poll(async () => (await readActivity())?.activeSessions).toBe(1);
     await expect(avatar).toHaveAttribute("data-avatar-state", "thinking");
     await expect(avatar).toHaveAttribute("data-avatar-animated", "true");
-    await expect(screen.getByRole("link", "Activity fixture, Running", { exact: true })).toBeVisible();
-    await expect(row).not.toContainText("active session");
-    await expect(row.getByRole("status")).toHaveCount(0);
+    await expect(row).toContainText("1 active session");
+    await expect(row.getByRole("status")).toContainText("Running");
     await app.screenshot("bots-phone-light-active");
     await browser.emulateMedia({ colorScheme: "dark" });
     await expect(browser.locator("html.dark")).toHaveCount(1);
@@ -167,7 +164,7 @@ test("TestUserSeesOnlyNamesAndAvatarsInPhoneBotsList", async ({ app, browser, sc
     expect((await readActivity())?.runningChannels).toBe(1);
     await expect(avatar).toHaveAttribute("data-avatar-state", "idle");
     await expect(avatar).toHaveAttribute("data-avatar-animated", "false");
-    await expect(row.getByRole("img", { name: /unread/ })).toHaveCount(0);
+    await expect(row.getByRole("img", { name: "1 unread" })).toBeVisible();
     await app.screenshot("bots-phone-dark-idle-channel");
 
     // Global search matches by model on phone, and touch row opens Chat. Desktop keeps inline filter and channel detail.

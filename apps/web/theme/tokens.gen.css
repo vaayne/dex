@@ -165,7 +165,32 @@
   --dex-separator-alpha: 1;
 }
 
-.dex-mobile {
+@media (pointer: coarse) {
+  :root {
+    --dex-title-lg: 34px;
+    --dex-title: 20px;
+    --dex-body: 17px;
+    --dex-prose: 17px;
+    --dex-detail: 15px;
+    --dex-section: 13px;
+    --dex-caption: 12px;
+    --dex-micro: 11px;
+    --dex-weight-title: 700;
+    --dex-weight-name: 600;
+    --dex-radius-row: 10px;
+    --dex-radius-field: 12px;
+    --dex-radius-group: 16px;
+    --dex-radius-pill: 999px;
+    --dex-row-min: 52px;
+    --dex-target: 44px;
+    --dex-avatar: 40px;
+    --dex-field-height: 40px;
+    --dex-header-icon: 21px;
+    --dex-separator-alpha: 0.12;
+  }
+}
+
+[data-density-preview="touch"] {
   --dex-title-lg: 34px;
   --dex-title: 20px;
   --dex-body: 17px;

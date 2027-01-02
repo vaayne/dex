@@ -4,9 +4,8 @@ import { getSessionOptions } from "../api/generated/@tanstack/react-query.gen";
 
 declare module "@tanstack/history" {
   interface HistoryState {
-    resourceFrom?: string;
-    settingsFrom?: string;
-    phoneProjectSession?: number;
+    /** Full in-app href (`pathname + searchStr`) to return to on Back. */
+    returnTo?: string;
   }
 }
 
@@ -15,6 +14,11 @@ export const projectResources = [
   { to: "/automations", label: "Automations" },
   { to: "/artifacts", label: "Artifacts" },
 ] as const;
+
+/** Attach `returnTo` only when entering global Settings from outside `/settings`. */
+export function settingsReturnState(pathname: string, href: string): { returnTo?: string } {
+  return pathname.startsWith("/settings") ? {} : { returnTo: href };
+}
 
 // Only the active chat query owns the project. Sidebar selection can lag navigation.
 export function useProjectRoutes() {
@@ -31,9 +35,14 @@ export function useProjectRoutes() {
     settings?.[1] ?? (chat && session.data?.id === sessionId ? session.data.projectId : undefined);
 
   function resource(to: string, id = project) {
-    if (!id || !projectResources.some((item) => item.to === to)) return {};
+    if (!projectResources.some((item) => item.to === to)) return {};
 
-    return { search: { project: id }, state: { resourceFrom: href } };
+    // Always preserve returnTo when leaving Chat, Project Settings, or global Settings, even without a Project.
+    const state = chat || settings || pathname.startsWith("/settings") ? { returnTo: href } : undefined;
+
+    if (!id) return state ? { state } : {};
+
+    return state ? { search: { project: id }, state } : { search: { project: id } };
   }
 
   // A shortcut can arrive before Chat has loaded. Only a confirmed Session can be projectless.

@@ -2,7 +2,7 @@ import { projectBot } from "../lib/bot-scope";
 import { projectFromFilter } from "../lib/creation";
 import { ProjectSelect } from "../components/project-nav";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import {
@@ -21,7 +21,7 @@ import { ReviewSummary } from "../components/task-review";
 import { Button } from "../components/ui/button";
 import { Input, fieldClass } from "../components/ui/input";
 import { StatusBadge } from "../components/ui/status-badge";
-import { WorkContext, usePhoneListScroll } from "../components/work-state";
+import { WorkContext, useListScroll } from "../components/work-state";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { nextBoardFocusIndex } from "../lib/board-keyboard";
@@ -50,27 +50,24 @@ export function BoardPage({
   initialQuery?: string;
   onSearchChange?: (patch: BoardSearchPatch) => void;
 }) {
-  const { compact = false, phone, phoneTabs } = useContext(ShellContext);
-  const compactWeb = compact && !phone;
+  const { isMobile } = useContext(ShellContext);
+  const boardHref = useLocation({ select: (location) => location.href });
 
   const { boardCompleted, setBoardCompleted, filter, setFilter, searchRequest, consumedSearchRef } =
     useContext(WorkContext)!;
 
-  const [localCompleted, setLocalCompleted] = useState<boolean | null>(null);
   const [selectionActive, setSelectionActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [createSlot, setCreateSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (phoneTabs || initialBot !== undefined || initialQuery !== undefined) {
-      setFilter((previous) => ({
-        ...previous,
-        bot: initialBot ?? "",
-        query: initialQuery ?? "",
-        limit: 5,
-      }));
-    }
-  }, [phoneTabs, initialBot, initialQuery, setFilter]);
+    setFilter((previous) => ({
+      ...previous,
+      bot: initialBot ?? "",
+      query: initialQuery ?? "",
+      limit: 5,
+    }));
+  }, [initialBot, initialQuery, setFilter]);
 
   useLayoutEffect(() => {
     if (searchRequest !== consumedSearchRef.current && searchInputRef.current) {
@@ -85,7 +82,7 @@ export function BoardPage({
       const key = event.key.toLowerCase();
 
       if (key === "n") {
-        if (compactWeb) {
+        if (isMobile) {
           event.preventDefault();
           createSlot?.querySelector("button")?.click();
         } else document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.focus();
@@ -110,7 +107,7 @@ export function BoardPage({
     document.addEventListener("keydown", onKeyDown);
 
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [compactWeb, createSlot]);
+  }, [isMobile, createSlot]);
 
   const bot = filter.bot || undefined;
   const term = filter.query.trim().toLowerCase();
@@ -138,14 +135,13 @@ export function BoardPage({
   );
 
   const viewKey = JSON.stringify([project, bot, term]);
-  const completedOverride = phoneTabs ? boardCompleted[viewKey] : localCompleted;
+  const completedOverride = boardCompleted[viewKey];
 
   const setCompletedOverride = (expanded: boolean) => {
-    if (phoneTabs) setBoardCompleted((previous) => ({ ...previous, [viewKey]: expanded }));
-    else setLocalCompleted(expanded);
+    setBoardCompleted((previous) => ({ ...previous, [viewKey]: expanded }));
   };
 
-  const boardContent = usePhoneListScroll(phoneTabs && !tasks.isPending ? viewKey : undefined);
+  const boardContent = useListScroll(!tasks.isPending ? viewKey : undefined);
   const botTasks = tasks.data?.tasks ?? [];
 
   const filteredTasks = term
@@ -230,8 +226,8 @@ export function BoardPage({
     requestAnimationFrame(() => {
       const section = boardContent.current?.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
 
-      if (compactWeb) section?.focus({ preventScroll: true });
-      section?.scrollIntoView({ behavior: compactWeb ? "auto" : "smooth" });
+      if (isMobile) section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ behavior: isMobile ? "auto" : "smooth" });
     });
   };
 
@@ -242,40 +238,43 @@ export function BoardPage({
       bot={bot}
       bots={bots}
       withDialog
-      header={phoneTabs || compactWeb}
-      triggerContainer={compactWeb ? createSlot : null}
+      header={isMobile}
+      triggerContainer={isMobile ? createSlot : null}
       selectionActive={selectionActive}
     />
   );
 
   return (
-    <MainPane headerTitle={compact ? "Board" : null} headerActions={phoneTabs ? quickAdd : undefined}>
+    <MainPane
+      headerTitle={isMobile ? "Board" : null}
+      headerActions={isMobile ? <div ref={setCreateSlot} className="contents" /> : undefined}
+    >
       <div
         ref={boardContent}
         className={cn(
-          "mx-auto w-full max-w-[816px] px-4 sm:px-6 sm:py-6",
-          compactWeb ? "dex-compact-board space-y-1 pt-1 pb-5" : "space-y-5 py-5",
+          "mx-auto w-full max-w-[816px] px-4 lg:px-6 lg:py-6",
+          isMobile ? "dex-compact-board space-y-1 pt-1 pb-5" : "space-y-5 py-5",
         )}
       >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <h1
             id="page-title"
             tabIndex={-1}
-            className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only"
+            className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none max-lg:sr-only"
           >
             Board
           </h1>
           <div
             className={
-              compactWeb
+              isMobile
                 ? "grid grid-cols-2 gap-x-2 gap-y-1 [&>select]:max-w-full [&>select]:truncate"
-                : "flex flex-col gap-2 sm:flex-row sm:items-center"
+                : "flex flex-col gap-2 lg:flex-row lg:items-center"
             }
           >
             <ProjectSelect filter value={project} onChange={(next) => onSearchChange?.({ project: next })} />
             <select
               aria-label="Filter Board by Bot"
-              className={cn(fieldClass, "h-9 min-w-0 px-2.5 text-sm sm:w-44 max-sm:h-11 pointer-coarse:h-11")}
+              className={cn(fieldClass, "h-9 min-w-0 px-2.5 text-sm lg:w-44 max-lg:h-11 pointer-coarse:h-11")}
               value={filter.bot}
               onChange={(event) => selectBotFilter(event.target.value)}
             >
@@ -286,8 +285,8 @@ export function BoardPage({
                 </option>
               ))}
             </select>
-            <div className={compactWeb ? "col-span-2 flex items-center gap-2" : "contents"}>
-              <div className={cn("relative min-w-0 sm:w-64", compactWeb && "flex-1")}>
+            <div className={isMobile ? "col-span-2 flex items-center gap-2" : "contents"}>
+              <div className={cn("relative min-w-0 lg:w-64", isMobile && "flex-1")}>
                 <Search
                   aria-hidden
                   className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -298,7 +297,7 @@ export function BoardPage({
                   type="search"
                   aria-label="Search tasks"
                   placeholder="Search tasks"
-                  className="pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
+                  className="pl-8 max-lg:min-h-11 pointer-coarse:min-h-11"
                   value={filter.query}
                   onChange={(event) => {
                     const nextQuery = event.target.value;
@@ -308,7 +307,6 @@ export function BoardPage({
                   }}
                 />
               </div>
-              {compactWeb ? <div ref={setCreateSlot} /> : null}
             </div>
           </div>
         </div>
@@ -317,15 +315,13 @@ export function BoardPage({
           data-board-kpi-strip
           className={cn(
             "grid grid-cols-2 lg:grid-cols-4",
-            compactWeb ? "gap-x-2 border-b border-border" : "gap-3",
+            isMobile ? "gap-x-2 border-b border-border" : "gap-3",
           )}
         >
           <BoardKpiCard
             name="needs-you"
-            compact={compactWeb}
-            onClick={
-              compactWeb && needsReady && boardNeedsYouCount > 0 ? () => jumpTo("Needs you") : undefined
-            }
+            compact={isMobile}
+            onClick={isMobile && needsReady && boardNeedsYouCount > 0 ? () => jumpTo("Needs you") : undefined}
             label="Needs you"
             count={needsReady ? boardNeedsYouCount : "—"}
             dotClass={boardNeedsYouCount > 0 ? "bg-orange-solid" : "bg-muted-foreground/35"}
@@ -338,9 +334,9 @@ export function BoardPage({
           />
           <BoardKpiCard
             name="in-progress"
-            compact={compactWeb}
+            compact={isMobile}
             onClick={
-              compactWeb && kpiReady && groups.inProgress.length > 0 ? () => jumpTo("In progress") : undefined
+              isMobile && kpiReady && groups.inProgress.length > 0 ? () => jumpTo("In progress") : undefined
             }
             label="In progress"
             count={kpiReady ? groups.inProgress.length : "—"}
@@ -353,9 +349,9 @@ export function BoardPage({
           />
           <BoardKpiCard
             name="queue"
-            compact={compactWeb}
+            compact={isMobile}
             onClick={
-              compactWeb && kpiReady && groups.waiting.length + groups.upNextReady.length > 0
+              isMobile && kpiReady && groups.waiting.length + groups.upNextReady.length > 0
                 ? () => jumpTo(groups.waiting.length ? "Waiting" : "Up Next")
                 : undefined
             }
@@ -373,9 +369,9 @@ export function BoardPage({
             label="Completed"
             count={kpiReady ? completedDoneCount : "—"}
             dotClass="bg-green-solid"
-            compact={compactWeb}
+            compact={isMobile}
             onClick={
-              groups.completed.length > 0 && (!compactWeb || kpiReady) ? () => jumpTo("Completed") : undefined
+              groups.completed.length > 0 && (!isMobile || kpiReady) ? () => jumpTo("Completed") : undefined
             }
             caption={
               kpiReady && cancelledCount > 0
@@ -386,7 +382,7 @@ export function BoardPage({
         </div>
 
         <div className="min-w-0 space-y-5">
-          {phoneTabs ? null : quickAdd}
+          {quickAdd}
 
           {tasks.isError ? (
             <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
@@ -414,7 +410,13 @@ export function BoardPage({
 
           {boardNeedsYouCount > 0 ? (
             <BoardSection title="Needs you" count={boardNeedsYouCount} dotClass="bg-orange-solid">
-              <NeedsYouRows tasks={botTasks} items={items} groups={groups} botOf={botOf} />
+              <NeedsYouRows
+                tasks={botTasks}
+                items={items}
+                groups={groups}
+                botOf={botOf}
+                returnTo={boardHref}
+              />
             </BoardSection>
           ) : null}
 
@@ -434,7 +436,12 @@ export function BoardPage({
           {groups.inProgress.length > 0 ? (
             <BoardSection title="In progress" count={groups.inProgress.length} dotClass="bg-green-solid">
               {groups.inProgress.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} />
+                <TaskRow
+                  key={item.id}
+                  task={item}
+                  bot={botOf(item.assigneeBotId, item.projectId)}
+                  returnTo={boardHref}
+                />
               ))}
             </BoardSection>
           ) : null}
@@ -442,7 +449,12 @@ export function BoardPage({
           {groups.waiting.length > 0 ? (
             <BoardSection title="Waiting" count={groups.waiting.length}>
               {groups.waiting.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} />
+                <TaskRow
+                  key={item.id}
+                  task={item}
+                  bot={botOf(item.assigneeBotId, item.projectId)}
+                  returnTo={boardHref}
+                />
               ))}
             </BoardSection>
           ) : null}
@@ -454,7 +466,12 @@ export function BoardPage({
               dotClass="border border-foreground/60"
             >
               {groups.upNextReady.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} />
+                <TaskRow
+                  key={item.id}
+                  task={item}
+                  bot={botOf(item.assigneeBotId, item.projectId)}
+                  returnTo={boardHref}
+                />
               ))}
             </BoardSection>
           ) : null}
@@ -475,7 +492,13 @@ export function BoardPage({
               }}
             >
               {groups.completed.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} muted />
+                <TaskRow
+                  key={item.id}
+                  task={item}
+                  bot={botOf(item.assigneeBotId, item.projectId)}
+                  returnTo={boardHref}
+                  muted
+                />
               ))}
             </BoardSection>
           ) : null}
@@ -626,12 +649,12 @@ function BoardUpdates({
           <>
             {selected.size ? (
               <div
-                className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
+                className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center"
                 role="group"
                 aria-label="Selected updates"
               >
-                <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
-                  <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
+                <div className="col-span-2 flex items-center justify-between gap-2 lg:contents">
+                  <span className="text-xs font-medium tabular-nums lg:mr-auto" role="status">
                     {selected.size} selected
                   </span>
                   <Button
@@ -712,8 +735,7 @@ function BoardSection({
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { compact, phone } = useContext(ShellContext);
-  const compactWeb = compact && !phone;
+  const { isMobile } = useContext(ShellContext);
 
   const countLabel = (
     <span className="font-sans text-sm font-medium text-muted-foreground tabular-nums">{count}</span>
@@ -722,8 +744,8 @@ function BoardSection({
   return (
     <section
       aria-label={title}
-      tabIndex={compactWeb ? -1 : undefined}
-      className={cn("dex-section flex min-w-0 flex-col", !compactWeb && "gap-2")}
+      tabIndex={isMobile ? -1 : undefined}
+      className={cn("dex-section flex min-w-0 flex-col", !isMobile && "gap-2")}
     >
       <h2 className="dex-section-label font-display text-lg font-dex-display tracking-[-0.015em] text-foreground">
         {disclosure ? (
@@ -731,7 +753,7 @@ function BoardSection({
             type="button"
             aria-expanded={disclosure.expanded}
             onClick={disclosure.toggle}
-            className="flex min-h-8 w-full items-center gap-2 rounded-dex-field px-1.5 text-left transition-colors hover:bg-muted dex-touch-row dex-touch:min-h-dex-target"
+            className="flex min-h-8 w-full items-center gap-2 rounded-dex-field px-1.5 text-left transition-colors hover:bg-muted dex-touch-row pointer-coarse:min-h-dex-target"
           >
             {disclosure.expanded ? (
               <ChevronDown className="size-4" aria-hidden />
@@ -751,7 +773,7 @@ function BoardSection({
       </h2>
       {!disclosure || disclosure.expanded ? (
         <InsetCard className="dex-group">
-          <ul className="divide-y divide-border px-2 dex-touch:px-3">{children}</ul>
+          <ul className="divide-y divide-border px-2 pointer-coarse:px-3">{children}</ul>
           {footer ? <div className="border-t border-border px-3 py-2">{footer}</div> : null}
         </InsetCard>
       ) : null}
@@ -777,7 +799,17 @@ function workChips(task: TaskSummary): string[] {
   return chips;
 }
 
-function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotIdentity; muted?: boolean }) {
+function TaskRow({
+  task,
+  bot,
+  returnTo,
+  muted = false,
+}: {
+  task: TaskSummary;
+  bot: RowBotIdentity;
+  returnTo: string;
+  muted?: boolean;
+}) {
   const hint = taskPrimaryStatus(task);
   const waits = task.blockers?.filter((b) => b.kind === "wait") ?? [];
 
@@ -795,6 +827,7 @@ function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotI
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
+        state={{ returnTo }}
         onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
         onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
         onPointerDown={() => prefetchTask(task.key)}
@@ -803,16 +836,16 @@ function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotI
           rowLinkClass,
           (task.blocked || task.review || task.status === "in_review" || preview || chips.length > 0) &&
             "flex-wrap py-2.5",
-          "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1",
+          "max-lg:flex-wrap max-lg:gap-x-2 max-lg:gap-y-1 max-lg:py-2.5",
         )}
       >
-        <span aria-hidden className={cn(taskStatusDotClass(task), "max-sm:order-2 dex-touch:order-2")} />
-        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground max-sm:order-2 dex-touch:order-2">
+        <span aria-hidden className={cn(taskStatusDotClass(task), "max-lg:order-2")} />
+        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground max-lg:order-2">
           {task.key}
         </span>
         <span
           className={cn(
-            "min-w-0 flex-1 truncate text-sm font-medium max-sm:order-1 max-sm:basis-full max-sm:line-clamp-2 max-sm:whitespace-normal dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2",
+            "min-w-0 flex-1 truncate text-sm font-medium max-lg:order-1 max-lg:basis-full max-lg:line-clamp-2 max-lg:whitespace-normal",
             muted ? "text-foreground/85" : "text-foreground",
           )}
         >
@@ -820,11 +853,11 @@ function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotI
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
         {task.status !== "ready" && task.workState !== "waiting" ? (
-          <span className="max-sm:order-2 dex-touch:order-2">
+          <span className="max-lg:order-2">
             <StatusBadge status={hint.status} label={hint.label} size="sm" />
           </span>
         ) : null}
-        <span className="flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto dex-touch:order-3">
+        <span className="flex shrink-0 items-center gap-2 max-lg:order-3 max-lg:ml-auto">
           <RowBot bot={bot} />
           <RowTime at={task.updatedAt} />
         </span>

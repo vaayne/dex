@@ -1,7 +1,7 @@
 import { projectBot } from "../lib/bot-scope";
 import { listProjectsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { Link, useNavigate, useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -36,14 +36,12 @@ import { useShortcutHints } from "../lib/shortcut-hints";
 import { switcherTime } from "../lib/session-switcher";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
-import { SessionCreation } from "./bot-navigation";
 import { Failure, Loading } from "./feedback";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
 import { Button } from "./ui/button";
 import { Input, fieldClass } from "./ui/input";
-import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
 import { StatusBadge } from "./ui/status-badge";
 import { BoardAttentionControls } from "./board-rows";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
@@ -68,6 +66,7 @@ type SessionRailProps = {
   loading: boolean;
   error?: unknown;
   onRetry: () => void;
+  onOpenCreate?: () => void;
 };
 
 function sectionDotClass(name: string) {
@@ -101,6 +100,7 @@ export function SessionRail({
   loading,
   error,
   onRetry,
+  onOpenCreate,
 }: SessionRailProps) {
   const href = useLocation({ select: (location) => location.href });
 
@@ -146,16 +146,13 @@ export function SessionRail({
   const readResults = useReadResults();
   const dismissResults = useDismissResults();
   const { groups, shortcuts, extra, unreadRows, unreadResults, attentionCount } = view;
-  const navigate = useNavigate();
   const showHints = useShortcutHints();
   const scroller = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(scroller, "bottom", open);
   const [preferredWidth, setPreferredWidth] = useState(readSessionRailWidth);
   const width = resize ? Math.min(preferredWidth, resize.max) : undefined;
-  const [add, setAdd] = useState(false);
-  const desktop = chatBot === undefined;
   const projects = useQuery({ ...listProjectsOptions(), enabled: open });
-  const target = bots.find((b) => b.id === (chatBot || botId)) ?? (desktop ? undefined : bots[0]);
+  const target = bots.find((b) => b.id === botId);
 
   const unreadCount = unreadRows.length + unreadResults.length;
   const readLabel = `Mark this page as read (${unreadCount})`;
@@ -426,7 +423,7 @@ export function SessionRail({
         ) : null}
         <div
           className={cn(
-            "z-10 flex shrink-0 items-center gap-0.5 pr-1 pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:-translate-y-1/2 pointer-fine:rounded-dex-row pointer-fine:bg-sidebar/95 pointer-fine:px-0.5 pointer-fine:opacity-0 pointer-fine:backdrop-blur-xs pointer-fine:transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+            "z-10 flex shrink-0 items-center gap-0.5 pr-1 pointer-fine:absolute pointer-fine:top-1/2 pointer-fine:-translate-y-1/2 pointer-fine:rounded-dex-row pointer-fine:bg-sidebar/95 pointer-fine:px-0.5 pointer-fine:opacity-0 pointer-fine:backdrop-blur-xs pointer-fine:transition-opacity pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100",
             toggleTaskChildren
               ? "pointer-fine:right-16"
               : children.length
@@ -507,7 +504,7 @@ export function SessionRail({
           <h1
             id="page-title"
             tabIndex={-1}
-            className="shrink-0 font-display text-xl font-semibold max-sm:sr-only"
+            className="shrink-0 font-display text-xl font-semibold max-lg:sr-only"
           >
             Board
           </h1>
@@ -515,24 +512,6 @@ export function SessionRail({
           <h2 className="shrink-0 font-display text-xl font-semibold">Board</h2>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-0.5">
-          {!desktop ? (
-            <select
-              aria-label="Filter Board by Bot"
-              className={cn(
-                fieldClass,
-                "h-7 min-w-16 max-w-24 shrink rounded-dex-field px-1.5 text-xs max-sm:h-11 pointer-coarse:h-11",
-              )}
-              value={chatBot}
-              onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
-            >
-              <option value="">All bots</option>
-              {bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {projectBot(bot).name}
-                </option>
-              ))}
-            </select>
-          ) : null}
           <Button
             ref={searchButton}
             type="button"
@@ -552,7 +531,7 @@ export function SessionRail({
               }
             }}
             className={cn(
-              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:size-11 pointer-coarse:size-11",
+              "size-7 shrink-0 text-muted-foreground hover:text-foreground max-lg:size-11 pointer-coarse:size-11",
               searchOpen && "bg-accent text-foreground",
             )}
           >
@@ -562,7 +541,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-sm:h-11 max-sm:px-2 pointer-coarse:h-11 pointer-coarse:px-2"
+              className="h-7 shrink-0 gap-0.5 px-1 text-xs text-muted-foreground max-lg:h-11 max-lg:px-2 pointer-coarse:h-11 pointer-coarse:px-2"
               aria-label={readLabel}
               title={readLabel}
               disabled={seen.isPending || readResults.isPending}
@@ -576,50 +555,25 @@ export function SessionRail({
               {unreadCount}
             </Button>
           ) : null}
-          <Popover open={add} onOpenChange={setAdd}>
-            <PopoverTrigger
-              disabled={projectLoading || !target}
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-7 shrink-0 max-sm:size-11 pointer-coarse:size-11"
-                  aria-label="New task or session"
-                />
-              }
-            >
-              <Plus className="size-4" />
-            </PopoverTrigger>
-            {add ? (
-              <PopoverContent align="end" className="w-84 max-w-[94vw] p-3">
-                {target && !projectLoading ? (
-                  <SessionCreation
-                    menu
-                    bots={bots}
-                    botId={target.id}
-                    projectId={projectId}
-                    onClose={() => setAdd(false)}
-                    open={(targetBotId, id) => {
-                      onNavigate?.();
-                      void navigate({
-                        to: "/b/$botId/s/$sessionId",
-                        params: { botId: targetBotId, sessionId: String(id) },
-                      });
-                    }}
-                  />
-                ) : null}
-              </PopoverContent>
-            ) : null}
-          </Popover>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={projectLoading || !target || !onOpenCreate}
+            onClick={() => onOpenCreate?.()}
+            className="size-7 shrink-0 max-lg:size-11 pointer-coarse:size-11"
+            aria-label="New task or session"
+          >
+            <Plus className="size-4" />
+          </Button>
           {!full ? (
             <Link
               to="/board"
               search={{ project: projectId, bot: filter.bot || undefined, q: filter.query || undefined }}
-              state={{ resourceFrom: href }}
+              state={{ returnTo: href }}
               aria-label="Expand Board to full page"
               disabled={projectLoading}
               title="Expand Board to full page"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field aria-disabled:cursor-not-allowed aria-disabled:opacity-50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field aria-disabled:cursor-not-allowed aria-disabled:opacity-50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-lg:size-11 pointer-coarse:size-11"
               onClick={projectLoading ? undefined : followLink}
             >
               <Maximize2 className="size-4" />
@@ -629,7 +583,7 @@ export function SessionRail({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="size-7 shrink-0 max-sm:size-11 pointer-coarse:size-11"
+              className="size-7 shrink-0 max-lg:size-11 pointer-coarse:size-11"
               aria-label="Close Board"
               onClick={onNavigate}
             >
@@ -637,6 +591,24 @@ export function SessionRail({
             </Button>
           ) : null}
         </div>
+      </div>
+      <div className="shrink-0 px-2.5 pb-1.5">
+        <select
+          aria-label="Filter Board by Bot"
+          className={cn(
+            fieldClass,
+            "h-7 w-full min-w-0 rounded-dex-field px-2 text-xs max-lg:h-11 pointer-coarse:h-11",
+          )}
+          value={chatBot ?? ""}
+          onChange={(event) => setFilter({ ...filter, bot: event.target.value, limit: 5 })}
+        >
+          <option value="">All bots</option>
+          {bots.map((bot) => (
+            <option key={bot.id} value={bot.id}>
+              {projectBot(bot).name}
+            </option>
+          ))}
+        </select>
       </div>
       {searchOpen ? (
         <div id="board-rail-search" className="relative mx-3 mb-2">

@@ -203,7 +203,7 @@ function NameRow({ name }: { name: string }) {
           id="bot-name"
 
           aria-invalid={save.isError}
-          className="w-1/2 max-sm:min-h-11 sm:w-[220px]"
+          className="w-1/2 max-lg:min-h-11 lg:w-[220px]"
           value={value}
           disabled={save.isPending}
           onChange={(event) => setDraft(event.target.value)}

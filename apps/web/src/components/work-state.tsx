@@ -12,10 +12,11 @@ import { listWorkSessionsOptions } from "../api/generated/@tanstack/react-query.
 import { refreshRunningSessions } from "../lib/sessions";
 import { initialWork } from "../lib/session-rail";
 
-// Keep navigation choices across Bot and Board routes within this signed-in shell.
+// Keep navigation choices across Bot, Project, and Board routes within this signed-in shell.
 function useWorkState() {
   const [filter, setFilter] = useState(initialWork);
-  const phoneScroll = useRef(new Map<string, number>());
+  const [projectsSearch, setProjectsSearch] = useState("");
+  const listScroll = useRef(new Map<string, number>());
   const [boardCompleted, setBoardCompleted] = useState<Record<string, boolean>>({});
   const scroll = useRef(0);
   const [drawerReturn, setDrawerReturn] = useState<string | null>(null);
@@ -31,7 +32,9 @@ function useWorkState() {
   return {
     filter,
     setFilter,
-    phoneScroll,
+    projectsSearch,
+    setProjectsSearch,
+    listScroll,
     boardCompleted,
     setBoardCompleted,
     scroll,
@@ -56,10 +59,9 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;
 }
 
-// The native tab bar can shrink the viewport after the list mounts. The browser
-// clamps the saved offset until the bottom inset and the rows are both present.
-export function usePhoneListScroll(key?: string) {
-  const positions = useContext(WorkContext)?.phoneScroll;
+// Restore list scroll positions across navigation and resize transitions once content height settles.
+export function useListScroll(key?: string) {
+  const positions = useContext(WorkContext)?.listScroll;
   const content = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -74,8 +76,7 @@ export function usePhoneListScroll(key?: string) {
 
     let applied = pane.scrollTop;
 
-    // While restoration is pending we are at the bottom. Layout can clamp the
-    // offset or move it down again. Yield when the user scrolls up from it.
+    // While restoration is pending, yield when the user scrolls up from the applied offset.
     const moved = () => pane.scrollTop < Math.min(applied, pane.scrollHeight - pane.clientHeight) - 1;
 
     const onScroll = () => {
@@ -112,9 +113,10 @@ export function usePhoneListScroll(key?: string) {
   return content;
 }
 
-export function useWorkQuery(enabled: boolean, desktop: boolean) {
+/** Query Board sessions using the unified filter across both Desktop and Mobile layouts. */
+export function useWorkQuery(enabled: boolean) {
   const { filter } = useContext(WorkContext)!;
-  const chatBot = desktop ? undefined : filter.bot;
+  const chatBot = filter.bot;
   const { query, pins, limit, unreadOnly } = filter;
   const [search, setSearch] = useState(query.trim());
 

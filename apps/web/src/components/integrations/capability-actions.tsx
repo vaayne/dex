@@ -78,15 +78,15 @@ export function CapabilityActions({
 
   const actions = (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" className="max-sm:min-h-11" variant="outline" onClick={() => setStep("agent")}>
+      <Button size="sm" className="max-lg:min-h-11" variant="outline" onClick={() => setStep("agent")}>
         Create with Agent
       </Button>
       {onMcp ? (
-        <Button size="sm" className="max-sm:min-h-11" variant="outline" onClick={onMcp}>
+        <Button size="sm" className="max-lg:min-h-11" variant="outline" onClick={onMcp}>
           Connect MCP Server
         </Button>
       ) : null}
-      <Button size="sm" className="max-sm:min-h-11" variant="outline" onClick={() => setStep("install")}>
+      <Button size="sm" className="max-lg:min-h-11" variant="outline" onClick={() => setStep("install")}>
         Install Plugin
       </Button>
     </div>

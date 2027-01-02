@@ -196,7 +196,7 @@ function checkClasses(add, value, file = "") {
 
 const CSS_EXCEPTIONS = new Map([
   // WKWebView zooms when a smaller text field receives focus.
-  ['.dex-mobile :is(input, textarea, select, [contenteditable]:not([contenteditable="false"]))', new Map([["font-size", "16px"]])],
+  [':is(input, textarea, select, [contenteditable]:not([contenteditable="false"]))', new Map([["font-size", "16px"]])],
   // The caret aligns with the active prose line and uses a thin stroke.
   [".stream-caret", new Map([
     ["width", "2px"], ["height", "1.05em"], ["margin-left", "1.5px"], ["translate", "0 -0.5px"], ["border-radius", "1px"],
@@ -452,7 +452,7 @@ const selfTestCases: ["native" | "web" | "css", string, boolean, string?][] = [
   ["web", `<span data-emphasis="accent" />`, true],
   ["css", `.a { font-size: 13px; }`, true],
   ["css", `.a { font-size: 16px; }`, true],
-  ["css", `.dex-mobile :is(input, textarea, select, [contenteditable]:not([contenteditable="false"])) { font-size: 16px; }`, false],
+  ["css", `:is(input, textarea, select, [contenteditable]:not([contenteditable="false"])) { font-size: 16px; }`, false],
   ["css", `.a { font-size: var(--dex-body); }`, false],
   ["css", `@font-face { font-family: "Geist Fallback"; src: local("Arial"); font-weight: 100 900; }`, false],
   ["css", `.a { font-weight: 500; }`, true],

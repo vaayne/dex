@@ -1,5 +1,6 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { getLayoutMode } from "../lib/layout";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -130,7 +131,7 @@ export function Modal(props: ModalProps) {
 
 /** Choose a presentation once per open form so rotating never replaces its content or focus. */
 export function AdaptiveOverlay(props: ModalProps) {
-  const [sheet] = useState(() => globalThis.matchMedia?.("(width < 40rem)").matches ?? false);
+  const [sheet] = useState(() => getLayoutMode() === "mobile");
 
   return <ModalFrame {...props} presentation={sheet ? "sheet" : "dialog"} />;
 }
@@ -235,12 +236,12 @@ function ModalFrame({
         className={cn(
           "flex max-h-[92dvh] w-full max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-xl bg-popover p-0 shadow-raised",
           settings
-            ? "top-0 right-0 left-auto h-dvh max-h-none max-w-none translate-x-0 translate-y-0 gap-0 rounded-none pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) pl-(--dex-safe-left) sm:max-w-120 duration-200 ease-out data-open:slide-in-from-right-full data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none"
+            ? "top-0 right-0 left-auto h-dvh max-h-none max-w-none translate-x-0 translate-y-0 gap-0 rounded-none pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) pl-(--dex-safe-left) lg:max-w-120 duration-200 ease-out data-open:slide-in-from-right-full data-open:zoom-in-100 data-closed:zoom-out-100 motion-reduce:animate-none"
             : wide
               ? "lg:max-w-5xl"
-              : "sm:max-w-[520px]",
+              : "lg:max-w-[520px]",
           presentation === "legacy" &&
-            "max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:duration-200 max-sm:data-open:slide-in-from-bottom-6 max-sm:data-open:zoom-in-100 max-sm:data-closed:slide-out-to-bottom-6 max-sm:data-closed:zoom-out-100",
+            "max-lg:inset-x-0 max-lg:top-auto max-lg:bottom-0 max-lg:max-h-[88dvh] max-lg:max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:rounded-t-2xl max-lg:rounded-b-none max-lg:duration-200 max-lg:data-open:slide-in-from-bottom-6 max-lg:data-open:zoom-in-100 max-lg:data-closed:slide-out-to-bottom-6 max-lg:data-closed:zoom-out-100",
         )}
       >
         {content}

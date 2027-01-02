@@ -94,7 +94,8 @@ export function SessionCreation({
   onClose,
   open,
   menu = false,
-}: SessionProps & { bots: Bot[]; menu?: boolean }) {
+  allowTask = false,
+}: SessionProps & { bots: Bot[]; menu?: boolean; allowTask?: boolean }) {
   const target = useCreationTarget(bots, botId, projectId);
   const [task, setTask] = useState(false);
 
@@ -106,8 +107,8 @@ export function SessionCreation({
   const { bot, project } = target;
   const disabled = !target.ready || create.isPending;
 
-  if (task)
-    return (
+  if (task) {
+    const taskForm = (
       <QuickAddTask
         projectId={project.projectId}
         bot={bot?.id}
@@ -118,6 +119,23 @@ export function SessionCreation({
       />
     );
 
+    if (menu) return taskForm;
+
+    return (
+      <AdaptiveOverlay
+        title="New task"
+        onClose={onClose}
+        footer={
+          <Button variant="secondary" onClick={() => setTask(false)}>
+            Back
+          </Button>
+        }
+      >
+        {taskForm}
+      </AdaptiveOverlay>
+    );
+  }
+
   const fields = (
     <div className="grid min-w-0 gap-3">
       <CreationFields kind="session" target={target} disabled={create.isPending} />
@@ -127,7 +145,7 @@ export function SessionCreation({
   const submit = (
     <Button
       aria-label={
-        menu
+        menu || allowTask
           ? "New session · " + (bot?.settingsReadOnly ? project.name : (bot?.name ?? "Choose Bot"))
           : undefined
       }
@@ -159,14 +177,21 @@ export function SessionCreation({
       pending={create.isPending}
       footer={
         <CreationActions>
-          <Button variant="secondary" disabled={create.isPending} onClick={onClose}>
-            Cancel
-          </Button>
+          {allowTask ? (
+            <Button variant="secondary" disabled={disabled} onClick={() => setTask(true)}>
+              New task
+            </Button>
+          ) : (
+            <Button variant="secondary" disabled={create.isPending} onClick={onClose}>
+              Cancel
+            </Button>
+          )}
           {submit}
         </CreationActions>
       }
     >
       {fields}
+      {create.error ? <Failure title="Could not create session" error={create.error} /> : null}
     </AdaptiveOverlay>
   );
 }

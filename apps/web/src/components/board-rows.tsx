@@ -20,6 +20,7 @@ export function NeedsYouRows({
   onNavigate,
   selectedTaskKey,
   onSelectTask,
+  returnTo,
 }: {
   items: ReturnType<typeof attentionItems>;
   tasks?: TaskSummary[];
@@ -28,6 +29,7 @@ export function NeedsYouRows({
   onNavigate?: () => void;
   selectedTaskKey?: string;
   onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
+  returnTo?: string;
 }) {
   const { questions, setup, held: heldEvents } = items;
 
@@ -55,6 +57,7 @@ export function NeedsYouRows({
           onNavigate={onNavigate}
           selected={selectedTaskKey === task.key}
           onSelectTask={onSelectTask}
+          returnTo={returnTo}
           key={task.id}
           task={task}
           bot={botOf(task.assigneeBotId, task.projectId)}
@@ -66,6 +69,7 @@ export function NeedsYouRows({
           onNavigate={onNavigate}
           selected={selectedTaskKey === task.key}
           onSelectTask={onSelectTask}
+          returnTo={returnTo}
           key={task.id}
           task={task}
           bot={botOf(task.assigneeBotId, task.projectId)}
@@ -150,9 +154,9 @@ export function ReasonTag({ children, muted = false }: { children: React.ReactNo
 
 export function RowBot({ bot }: { bot: RowBotIdentity }) {
   return (
-    <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:w-auto">
+    <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-lg:w-auto">
       <BotAvatar bot={bot} className="size-5 text-xs" />
-      <span className="truncate max-sm:hidden">{bot.name}</span>
+      <span className="truncate max-lg:hidden">{bot.name}</span>
     </span>
   );
 }
@@ -161,7 +165,7 @@ export function RowTime({ at }: { at: number }) {
   const now = useNow();
 
   return (
-    <span className="hidden w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums md:inline">
+    <span className="hidden w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums lg:inline">
       {compactAgo(at, now)}
     </span>
   );
@@ -174,12 +178,14 @@ function NeedsYouTaskRow({
   onNavigate,
   selected = false,
   onSelectTask,
+  returnTo,
 }: {
   task: TaskSummary;
   bot: RowBotIdentity;
   onNavigate?: () => void;
   selected?: boolean;
   onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
+  returnTo?: string;
   kind: "review" | "attention";
 }) {
   const reason =
@@ -197,6 +203,7 @@ function NeedsYouTaskRow({
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
+        state={!onNavigate && returnTo ? { returnTo } : undefined}
         aria-current={selected ? "page" : undefined}
         onPointerEnter={() => scheduleHoverPrefetch(`task:${task.key}`, () => prefetchTask(task.key))}
         onPointerLeave={() => cancelHoverPrefetch(`task:${task.key}`)}
@@ -212,7 +219,7 @@ function NeedsYouTaskRow({
             ? panelRow
             : cn(
                 rowLinkClass,
-                "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
+                "max-lg:flex-wrap max-lg:gap-x-2 max-lg:gap-y-1 max-lg:py-2.5 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
                 selected &&
                   "lg:bg-sidebar-accent/70 lg:text-sidebar-accent-foreground lg:hover:bg-sidebar-accent",
               )
@@ -220,24 +227,16 @@ function NeedsYouTaskRow({
       >
         {!onNavigate && (
           <>
-            <span aria-hidden className="size-2 shrink-0 max-sm:hidden lg:hidden" />
-            <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground max-sm:order-2 lg:order-2">
-              {task.key}
-            </span>
+            <span aria-hidden className="size-2 shrink-0 hidden" />
+            <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground order-2">{task.key}</span>
           </>
         )}
-        <span
-          className={
-            onNavigate
-              ? "min-w-0 flex-1"
-              : "min-w-0 flex-1 max-sm:order-1 max-sm:basis-full lg:order-1 lg:basis-full"
-          }
-        >
+        <span className={onNavigate ? "min-w-0 flex-1" : "min-w-0 flex-1 order-1 basis-full"}>
           <span
             className={
               onNavigate
                 ? "block truncate text-sm font-medium text-foreground"
-                : "block truncate text-sm font-medium text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal lg:line-clamp-2 lg:whitespace-normal"
+                : "block truncate text-sm font-medium text-foreground line-clamp-2 whitespace-normal"
             }
           >
             {task.title}
@@ -248,13 +247,7 @@ function NeedsYouTaskRow({
           ) : null}
           {onNavigate && <BotMeta bot={bot} suffix={task.key} />}
         </span>
-        <span
-          className={
-            onNavigate
-              ? "shrink-0"
-              : "flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto lg:order-3 lg:ml-auto"
-          }
-        >
+        <span className={onNavigate ? "shrink-0" : "flex shrink-0 items-center gap-2 order-3 ml-auto"}>
           <ReasonTag>{tag}</ReasonTag>
           {!onNavigate && (
             <>

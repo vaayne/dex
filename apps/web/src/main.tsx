@@ -1,5 +1,4 @@
-import { ProjectNav } from "./components/project-nav";
-import { MainPane } from "./components/page";
+import { ProjectsPage } from "./components/project-nav";
 import { z } from "zod";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,6 +12,8 @@ import {
   RouterProvider,
   redirect,
   Link,
+  useLocation,
+  useRouter,
 } from "@tanstack/react-router";
 import { errorText, queryClient } from "./lib/queries";
 import type { IntegrationsSearch } from "./routes/integrations";
@@ -25,6 +26,7 @@ import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
+import { applyLayoutMode, getLayoutMode } from "./lib/layout";
 import { SignIn } from "./components/sign-in";
 import { clearLegacyQueryCache, reportNativeAuthRequired, useSignedOut } from "./lib/session";
 import {
@@ -42,16 +44,9 @@ import {
   loadPromptsPage,
   loadProvidersPage,
   loadRunnersPage,
-  loadSettingsIndexPage,
   loadTaskDetailPage,
 } from "./lib/route-preload";
-import {
-  applyNativeShellClass,
-  hasNativeBridge,
-  supportsPhoneChats,
-  isNativeMobileThinShell,
-  isNativeWorkspace,
-} from "./lib/native-host";
+import { applyNativeShellClass, hasNativeBridge, isNativeWorkspace } from "./lib/native-host";
 import "./styles.css";
 
 const BoardPage = lazyRouteComponent(loadBoardPage, "BoardPage");
@@ -66,7 +61,6 @@ const BotPage = lazyRouteComponent(loadBotPage, "BotPage");
 const GeneralSettingsPage = lazyRouteComponent(loadGeneralSettingsPage, "GeneralSettingsPage");
 
 const PromptsPage = lazyRouteComponent(loadPromptsPage, "PromptsPage");
-const SettingsIndexPage = lazyRouteComponent(loadSettingsIndexPage, "SettingsIndexPage");
 const ProvidersPage = lazyRouteComponent(loadProvidersPage, "ProvidersPage");
 
 const ChannelAccountPage = lazyRouteComponent(loadChannelPage, "ChannelAccountPage");
@@ -404,14 +398,9 @@ const globalIntegrations = createRoute({
 const defaultSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
-  beforeLoad: () => {
-    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(width < 40rem)").matches;
-
-    if (!isNativeWorkspace() || !isMobileViewport) {
-      throw redirect({ to: "/settings/general", replace: true });
-    }
+  beforeLoad: ({ location }) => {
+    throw redirect({ to: "/settings/general", state: location.state, replace: true });
   },
-  component: SettingsIndexPage,
 });
 
 const automation = createRoute({
@@ -488,6 +477,8 @@ const artifacts = createRoute({
 function ArtifactsRoute() {
   const { artifact, version, session: sessionId, bot, project } = artifacts.useSearch();
   const navigate = artifacts.useNavigate();
+  const location = useLocation();
+  const router = useRouter();
 
   return (
     <ArtifactsPage
@@ -499,13 +490,21 @@ function ArtifactsRoute() {
       versionNumber={version}
       sessionId={sessionId}
       botFilter={bot}
-      onSelectArtifact={(id) =>
+      onSelectArtifact={(id) => {
+        const pushDetail = !artifact && Boolean(id) && getLayoutMode() === "mobile";
+
+        if (!id && location.state.returnTo?.split("?")[0] === "/artifacts" && router.history.canGoBack()) {
+          router.history.back();
+
+          return;
+        }
+
         void navigate({
           search: (prev) => ({ ...prev, artifact: id, version: undefined, session: undefined }),
-          replace: true,
-          state: true,
-        })
-      }
+          replace: !pushDetail,
+          state: pushDetail ? { returnTo: location.href } : true,
+        });
+      }}
       onSelectVersion={(nextVersion) =>
         void navigate({
           search: (prev) => ({ ...prev, version: nextVersion }),
@@ -545,10 +544,7 @@ const index = createRoute({
   getParentRoute: () => root,
   path: "/",
   beforeLoad: () => {
-    if (isNativeMobileThinShell()) {
-      const phone = window.matchMedia("(width < 40rem)").matches;
-
-      if (phone && supportsPhoneChats()) throw redirect({ to: "/bots", replace: true });
+    if (isNativeWorkspace()) {
       const { origin, href, protocol, host } = window.location;
       let saved: URL | undefined;
 
@@ -566,13 +562,10 @@ const index = createRoute({
           // WebKit can give the local workspace scheme an opaque origin.
           (saved.origin === "null" && saved.protocol === protocol && saved.host === host)) &&
         !saved.pathname.startsWith("//") &&
-        saved.pathname !== "/" &&
-        (phone || saved.pathname !== "/bots")
+        saved.pathname !== "/"
       ) {
         throw redirect({ href: saved.pathname + saved.search, replace: true });
       }
-
-      if (phone) throw redirect({ to: "/bots", replace: true });
     }
 
     throw redirect({ to: "/b/$botId", params: { botId: "default" }, replace: true });
@@ -599,13 +592,7 @@ const router = createRouter({
     channelAccount,
     bots,
     projectSettings,
-    page("/projects", () => (
-      <MainPane>
-        <div className="mx-auto w-full max-w-xl p-4">
-          <ProjectNav />
-        </div>
-      </MainPane>
-    )),
+    page("/projects", ProjectsPage),
     sessions,
     board,
     globalAutomations,
@@ -641,8 +628,10 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// The theme class and reading width are set before the first paint, so the page does not flash.
+// The theme class, layout mode, and reading width are set before the first paint, so the page does not flash.
 applySavedTheme();
+
+applyLayoutMode();
 
 applySavedChatWidth();
 

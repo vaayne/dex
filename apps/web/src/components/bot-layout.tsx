@@ -33,7 +33,6 @@ import { useShortcutHints } from "../lib/shortcut-hints";
 import {
   nextSessionRailPreference,
   readSessionRailPreference,
-  sessionRailMediaQuery,
   sessionRailLimit,
   sessionRailMode,
   workLink,
@@ -42,6 +41,7 @@ import {
   sessionRailVisible,
   writeSessionRailPreference,
 } from "../lib/session-rail";
+import { SessionCreation } from "./bot-navigation";
 import { SessionRail } from "./session-rail";
 import { ShortcutBadge } from "./shortcut-badge";
 import { Button } from "./ui/button";
@@ -61,10 +61,9 @@ import {
 } from "../lib/session-switcher";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
-import { useHostCapabilities } from "../lib/native-host";
 import { useNavigation } from "../lib/navigation-model";
 import { Failure, Loading } from "./feedback";
-import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
+import { BackButton, InPaneContext, MainPane, MenuButton, ShellContext } from "./page";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
 import "./runner-desktop.css";
@@ -184,7 +183,8 @@ function BotPane({
   botConfirmed: boolean;
   mainId?: number;
 }) {
-  const { compact, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
+  const { isMobile, registerSessionRail, reportDockedBoard } = useContext(ShellContext);
+  const isDesktop = !isMobile;
   const { model: navModel, attention: attentionCount } = useNavigation();
   const botId = useBotId();
   const navigate = useNavigate();
@@ -193,31 +193,16 @@ function BotPane({
   const now = useNow();
   const showHints = useShortcutHints();
   const [railPreference, setRailPreference] = useState(readSessionRailPreference);
+  const [creatingRailSession, setCreatingRailSession] = useState(false);
   const work = useContext(WorkContext)!;
 
   const { drawer: drawerRequested, setDrawer: setRailDrawerOpen, drawerReturn, setDrawerReturn } = work;
-
-  const [railPointer, setRailPointer] = useState(
-    () => globalThis.matchMedia?.(sessionRailMediaQuery).matches ?? false,
-  );
 
   const [{ width: paneWidth, gap }, setPane] = useState({ width: 0, gap: 0 });
   const railToggle = useRef<HTMLButtonElement>(null);
   const desktopToggle = useRef<HTMLButtonElement>(null);
   // Read the matched path with the Bot params. The pending location can already name another Bot.
   const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
-
-  useEffect(() => {
-    const media = globalThis.matchMedia?.(sessionRailMediaQuery);
-
-    if (!media) return;
-    const update = () => setRailPointer(media.matches);
-
-    update();
-    media.addEventListener("change", update);
-
-    return () => media.removeEventListener("change", update);
-  }, []);
 
   useLayoutEffect(() => {
     const target = paneRef.current?.parentElement ?? paneRef.current;
@@ -368,23 +353,23 @@ function BotPane({
   }, [recordVisit, botId, openSession, loadedTitle]);
 
   const isChat = chatRoute;
-  const railLayout = isChat && sessionRailMode(railPointer, paneWidth);
+  const railLayout = isChat && sessionRailMode(isDesktop, paneWidth);
   const otherRightPanelOpen = desktopOpen && desktopAvailable;
 
   const railOpen =
     railLayout &&
     sessionRailVisible({
-      desktop: railPointer,
+      desktop: isDesktop,
       paneWidth,
       preference: railPreference,
       otherPanelOpen: otherRightPanelOpen,
     });
 
   useLayoutEffect(() => {
-    reportDockedBoard?.(railOpen || (isChat && !railLayout));
+    reportDockedBoard?.(railOpen);
 
     return () => reportDockedBoard?.(false);
-  }, [railOpen, isChat, railLayout, reportDockedBoard]);
+  }, [railOpen, reportDockedBoard]);
 
   const href = useRouterState({ select: ({ location }) => location.pathname + location.searchStr });
   const railDrawerOpen = drawerRequested && (!drawerReturn || drawerReturn === href);
@@ -459,9 +444,6 @@ function BotPane({
     [boardAttentionQuery.data?.taskAttention],
   );
 
-  const host = useHostCapabilities();
-  const desktop = host.shell === "mac" || (host.shell === "web" && !host.touch);
-
   const {
     options: workOptions,
     chatBot,
@@ -469,10 +451,11 @@ function BotPane({
     loading,
     error,
     refetch,
-  } = useWorkQuery(isChat && sessionsShown, desktop);
+  } = useWorkQuery(isChat && sessionsShown);
 
   const view = useMemo(() => workView(bots, page, now), [bots, page, now]);
   const sessionShortcuts = view.shortcuts;
+  const railTarget = bots.find((b) => b.id === botId);
 
   const railProps = {
     projectId: confirmedShown?.projectId,
@@ -487,6 +470,10 @@ function BotPane({
     error,
     onRetry: () => {
       void refetch();
+    },
+    onOpenCreate: () => {
+      changeDrawer(false);
+      setCreatingRailSession(true);
     },
   };
 
@@ -594,13 +581,13 @@ function BotPane({
 
   const taskDetail = useQuery({
     ...getTaskOptions({ path: { taskKey: taskKey ?? "" } }),
-    enabled: !compact && Boolean(taskKey),
+    enabled: !isMobile && Boolean(taskKey),
   });
 
-  const taskStatus = !compact && taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
+  const taskStatus = !isMobile && taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
 
   const taskTitle =
-    !compact && taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
+    !isMobile && taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
 
   const headerTitles = chatHeaderTitles({
     isMain,
@@ -616,7 +603,7 @@ function BotPane({
 
   const mobileHeaderTitle = isMain ? displayBot.name : sessionTitle;
 
-  const showDesktop = desktopEntryAvailable && (!compact || desktopRunner?.runner?.online || desktopOpen);
+  const showDesktop = desktopEntryAvailable && (!isMobile || desktopRunner?.runner?.online || desktopOpen);
 
   const mobileTitle = (
     <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-1.5">
@@ -635,19 +622,21 @@ function BotPane({
     <InPaneContext.Provider value>
       <section
         ref={paneRef}
-        className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
+        className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar lg:bg-card"
       >
         <header
           className={cn(
-            "dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 sm:gap-2 sm:bg-card sm:pl-4",
+            "dex-pane-titlebar flex h-12 max-lg:h-14 shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar pr-1.5 pl-2 lg:gap-2 lg:bg-card lg:pl-4",
             isChat && "dex-chat-titlebar",
           )}
         >
-          <MobileBackLink />
-          <MenuButton />
+          <div className="flex shrink-0 items-center justify-self-start lg:contents">
+            <BackButton />
+            <MenuButton />
+          </div>
           <div className="flex min-w-0 flex-1 items-center">
             {isChat ? (
-              compact ? (
+              isMobile ? (
                 mobileTitle
               ) : (
                 <div className="flex min-w-0 max-w-full items-center gap-1.5">
@@ -728,7 +717,7 @@ function BotPane({
               )
             ) : (
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-                {compact && !eventSession ? (
+                {isMobile && !eventSession ? (
                   <span className="max-w-28 truncate border-r border-border pr-2 mr-1 text-muted-foreground">
                     {displayBot.name}
                   </span>
@@ -736,7 +725,7 @@ function BotPane({
                 <Link
                   to="/b/$botId"
                   params={{ botId }}
-                  className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
+                  className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:hidden"
                 >
                   <BotAvatar
                     bot={displayBot}
@@ -750,7 +739,7 @@ function BotPane({
                   <Link
                     to="/integrations/events/$subscriptionId"
                     params={{ subscriptionId }}
-                    className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground max-sm:hidden"
+                    className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground max-lg:hidden"
                   >
                     View Event
                   </Link>
@@ -763,10 +752,10 @@ function BotPane({
                     key={crumb.label}
                     className={cn(
                       "flex min-w-0 items-center gap-1",
-                      index < crumbs.length - 1 && "max-sm:hidden",
+                      index < crumbs.length - 1 && "max-lg:hidden",
                     )}
                   >
-                    <span aria-hidden className="shrink-0 text-muted-foreground max-sm:hidden">
+                    <span aria-hidden className="shrink-0 text-muted-foreground max-lg:hidden">
                       /
                     </span>
                     {crumb.to === "/automations" ? (
@@ -815,7 +804,7 @@ function BotPane({
                       if (!desktopOpen && remote) void refetchRunners();
                       setDesktopOpen((value) => !value);
                     }}
-                    className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 pointer-coarse:size-11"
+                    className="size-11 shrink-0 text-muted-foreground hover:text-foreground lg:size-8 pointer-coarse:size-11"
                   >
                     <Monitor className="size-4" aria-hidden />
                   </Button>
@@ -834,7 +823,7 @@ function BotPane({
                   aria-controls="chat-session-rail"
                   onClick={() => toggleRail()}
                   className={cn(
-                    "relative size-11 sm:size-8 pointer-coarse:size-11",
+                    "relative size-11 lg:size-8 pointer-coarse:size-11",
                     "shrink-0 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground hover:aria-expanded:bg-muted hover:aria-expanded:text-foreground dark:hover:aria-expanded:bg-muted/50",
                   )}
                 >
@@ -914,6 +903,22 @@ function BotPane({
         >
           <SessionRail {...railProps} drawer open={railDrawerOpen} onNavigate={() => changeDrawer(false)} />
         </SideDrawer>
+      ) : null}
+      {creatingRailSession && isChat && railTarget && !railProps.projectLoading ? (
+        <SessionCreation
+          allowTask
+          bots={bots}
+          botId={railTarget.id}
+          projectId={confirmedShown?.projectId}
+          onClose={() => setCreatingRailSession(false)}
+          open={(targetBotId, id) => {
+            changeDrawer(false);
+            void navigate({
+              to: "/b/$botId/s/$sessionId",
+              params: { botId: targetBotId, sessionId: String(id) },
+            });
+          }}
+        />
       ) : null}
     </InPaneContext.Provider>
   );

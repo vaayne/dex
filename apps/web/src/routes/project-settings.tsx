@@ -22,7 +22,7 @@ import { StatusBadge } from "../components/ui/status-badge";
 import { WorkdirDialog, projectRunnerChoices, runnerName, useProjectRunners } from "../components/workdir";
 import { useApp } from "../lib/app-state";
 import { instructionsLimit } from "../lib/instructions";
-import { supportsPhoneChats, useNativeOverlayCount } from "../lib/native-host";
+import { useNativeOverlayCount } from "../lib/native-host";
 import { ChannelAccountEditor } from "./channels";
 
 function titleCase(id: string): string {
@@ -81,11 +81,11 @@ function useSaveProject(projectId: string) {
 export function ProjectSettingsPage() {
   const { projectId } = useParams({ from: "/projects/$projectId/settings" });
   const detail = useQuery({ ...getProjectOptions({ path: { projectId } }), staleTime: 0 });
-  const from = useLocation({ select: (location) => location.state.settingsFrom });
+  const returnTo = useLocation({ select: (location) => location.state.returnTo });
   const project = detail.data;
 
   const headerLeading =
-    !from && !supportsPhoneChats() && project ? (
+    !returnTo && project ? (
       <Link
         {...projectRoute(project.mainSessionId)}
         aria-label="Back to project chat"
@@ -115,7 +115,7 @@ export function ProjectSettingsPage() {
 type DetailDraft = Partial<{ name: string; description: string }>;
 
 function ProjectSettingsContent({ project }: { project: Project }) {
-  const { compact } = useContext(ShellContext);
+  const { isMobile } = useContext(ShellContext);
   const overlays = useNativeOverlayCount();
   const { notify } = useApp();
   const locationTriggerRef = useRef<HTMLButtonElement>(null);
@@ -172,8 +172,8 @@ function ProjectSettingsContent({ project }: { project: Project }) {
     disabled: !detailsDirty && !instructionsDirty && !anyPending,
     enableBeforeUnload: detailsDirty || instructionsDirty || anyPending,
     shouldBlockFn: ({ action }) => {
-      // Let Shell's compact Back handler dismiss the topmost overlay before prompting on page drafts.
-      if (compact && action === "BACK" && overlays > 0) return false;
+      // Let Shell's mobile Back handler dismiss the topmost overlay before prompting on page drafts.
+      if (isMobile && action === "BACK" && overlays > 0) return false;
 
       return anyPending || !window.confirm("Discard unsaved project changes?");
     },

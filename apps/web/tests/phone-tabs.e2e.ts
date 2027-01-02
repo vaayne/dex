@@ -13,16 +13,20 @@ import {
   updateBot,
 } from "../src/api/generated/sdk.gen";
 
-test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app, browser, screen }) => {
+test("unified mobile shell keeps Bot and Project drafts separate and marks Main seen by visibility", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexShell/2 DexNativeNav/1 DexPhoneChats/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     });
     Object.assign(window, { __dexHostToken: "phone-tabs", dexHost: { postMessage() {} } });
   });
   await app.open("/");
-  await expect(browser).toHaveURL("/bots");
+  await expect(browser).toHaveURL("/b/default");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
   await updateBot({
     client,
@@ -39,7 +43,6 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
 
   const { data: project } = await createProject({ client, body: { name: "Dex" }, throwOnError: true });
 
-  // Another test can create the Coordinator before this fixture sets the Bot model.
   await setSessionSettings({
     client,
     path: { botId: "coordinator", sessionId: project.mainSessionId },
@@ -55,6 +58,12 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
     await expect(browser).toHaveURL(path);
   };
 
+  const openDrawer = async () => {
+    await screen.getByRole("button", /^Show sidebar/).tap();
+
+    return screen.getByRole("dialog", "Navigation");
+  };
+
   const back = () => browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back")));
   await navigate("/artifacts?bot=default");
   await browser.evaluate(() =>
@@ -67,8 +76,6 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
   await expect(browser).toHaveURL("/artifacts?bot=default");
   await back();
   await expect(browser).toHaveURL("/b/default");
-  await back();
-  await expect(browser).toHaveURL("/bots");
 
   const { data: main } = await getMainSession({ client, path: { botId: "default" }, throwOnError: true });
 
@@ -90,26 +97,22 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
     await expect.poll(async () => (await preview())?.text).toBe("echo: " + text);
   };
 
-  await navigate("/settings");
-  await navigate("/artifacts");
-  await navigate("/artifacts?bot=default");
-  await screen.getByRole("link", "Back to Settings").tap();
-  await expect(browser).toHaveURL("/settings");
-  await navigate("/b/default");
-  await navigate("/artifacts?bot=default");
-  await navigate("/artifacts");
-  await back();
-  await expect(browser).toHaveURL("/b/default");
-  await navigate("/bots");
+  await navigate("/settings/general");
+  const drawer = await openDrawer();
+  await drawer.getByRole("link", "Artifacts", { exact: true }).tap();
+  await expect(browser).toHaveURL("/artifacts");
+  await screen.getByRole("button", "Back to Settings").tap();
+  await expect(browser).toHaveURL("/settings/general");
 
+  await navigate("/bots");
   await reply("first");
   expect(await unread()).toBe(true);
-  await navigate("/b/default");
+  await screen.getByRole("link", /^Dex/).first().tap();
+  await expect(browser).toHaveURL("/b/default");
   await expect.poll(unread).toBe(false);
   await reply("open");
   await expect.poll(unread).toBe(false);
-  await back();
-  await expect(browser).toHaveURL("/bots");
+  await navigate("/bots");
   await reply("away");
   expect(await unread()).toBe(true);
 
@@ -160,8 +163,12 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
     browser.evaluate(() => document.querySelector("#main .dex-pane-body > div:has(#page-title)")?.scrollTop);
 
   await expect.poll(top).toBe(200);
-  await screen.getByRole("link", "Settings", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings");
+  const boardDrawer = await openDrawer();
+  await boardDrawer
+    .getByRole("navigation", "Settings")
+    .getByRole("link", /^Settings/)
+    .tap();
+  await expect(browser).toHaveURL("/settings/general");
   await back();
   await expect(browser).toHaveURL(board);
   await expect.poll(top).toBe(200);
@@ -177,13 +184,10 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
     )
     .toBe(project.id);
   await expect(screen.getByRole("button", "New task")).toHaveCount(1);
-  await navigate("/bots");
   await navigate("/b/default");
   const direct = screen.getByRole("textbox", "Message Dex");
   await expect(direct).toHaveValue("");
   await direct.fill("Bot draft");
-  await back();
-  await expect(browser).toHaveURL("/bots");
   await navigate("/projects");
   await expect(search).toHaveValue("Dex");
   await expect.poll(projectY).toBe(before);
@@ -191,7 +195,6 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
   await expect(projectComposer).toHaveValue("Project draft");
   await back();
   await expect(browser).toHaveURL("/projects");
-  await navigate("/bots");
   await navigate("/b/default");
   await expect(direct).toHaveValue("Bot draft");
 });
