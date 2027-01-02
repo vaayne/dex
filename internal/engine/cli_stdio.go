@@ -71,6 +71,9 @@ type CLITurnHooks struct {
 	// only when the transport proves that no input reached the Runner.
 	BeforeInput func(context.Context) error
 	OnUnsent    func()
+	// OnResumeBusy restores local context anchors when another writer holds the
+	// saved CLI thread, before any input is sent.
+	OnResumeBusy func(context.Context)
 	// OnQuotaRejection runs only for a refused initial input after cleanup succeeds.
 	OnQuotaRejection func()
 	SetExternalID    func(context.Context, string) error

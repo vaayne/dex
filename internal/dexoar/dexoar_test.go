@@ -2,6 +2,7 @@ package dexoar
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -220,7 +221,7 @@ rl.on("line", (line) => {
       send({
         jsonrpc: "2.0",
         id: req.id,
-        error: { code: -32000, message: "bad option", data: { name: "UnsupportedOptionError", code: "unsupported" } },
+        error: { code: -32000, message: "bad option", data: { name: "UnsupportedOptionError", code: "unsupported", reason: "in_use" } },
       });
       break;
     case "session.open":
@@ -382,8 +383,12 @@ rl.on("close", () => process.exit(0));
 	if !ok {
 		t.Fatalf("expected *RPCError, got %T: %v", err, err)
 	}
-	if rpcErr.ErrorName() != "UnsupportedOptionError" || rpcErr.ErrorCode() != "unsupported" {
-		t.Fatalf("unexpected RPCError metadata: name=%q code=%q", rpcErr.ErrorName(), rpcErr.ErrorCode())
+	if rpcErr.ErrorName() != "UnsupportedOptionError" || rpcErr.ErrorCode() != "unsupported" || rpcErr.ErrorReason() != "in_use" {
+		t.Fatalf("unexpected RPCError metadata: name=%q code=%q reason=%q", rpcErr.ErrorName(), rpcErr.ErrorCode(), rpcErr.ErrorReason())
+	}
+	archived := &RPCError{Data: jsontext.Value(`{"name":"SessionUnavailableError","reason":"archived"}`)}
+	if archived.ErrorReason() != "archived" || (&RPCError{}).ErrorReason() != "" || (&RPCError{Data: jsontext.Value(`{`)}).ErrorReason() != "" {
+		t.Fatalf("unexpected archived/empty ErrorReason: %q", archived.ErrorReason())
 	}
 }
 

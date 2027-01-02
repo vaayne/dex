@@ -602,6 +602,13 @@ rl.on("line", (line) => {
       if (err instanceof Error && err.name) data.name = err.name;
       if (err && typeof err === "object" && "code" in err)
         data.code = (err as { code: unknown }).code;
+      if (
+        err &&
+        typeof err === "object" &&
+        "reason" in err &&
+        typeof (err as { reason: unknown }).reason === "string"
+      )
+        data.reason = (err as { reason: string }).reason;
       if (req.id !== undefined)
         sendError(id, -32000, message, Object.keys(data).length > 0 ? data : undefined);
     },

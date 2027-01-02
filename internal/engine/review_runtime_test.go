@@ -91,7 +91,7 @@ func TestUserRejectsForeignStopBeforeSideEffects(t *testing.T) {
 		mcpReady: true,
 		cleanup:  func() { foreignClosed.Add(1) },
 	}
-	if !pool.registerActive(ctx, foreign, handle, false) {
+	if !pool.registerActive(ctx, foreign, handle) {
 		t.Fatal("register foreign handle failed")
 	}
 	pool.releaseIdle(ctx, foreign, handle)
@@ -292,7 +292,7 @@ func TestUserDeletingBotEvictsOnlyItsIdleWarmHandles(t *testing.T) {
 			alphaHandle := &dexOARHandle{fp: dexOARFingerprint{providerID: "p1", externalID: "alpha"}, mcpReady: true, cleanup: func() { alphaClosed.Add(1) }}
 			betaHandle := &dexOARHandle{fp: dexOARFingerprint{providerID: "p1", externalID: "beta"}, mcpReady: true, cleanup: func() { betaClosed.Add(1) }}
 			for ref, h := range map[Ref]*dexOARHandle{alpha: alphaHandle, beta: betaHandle} {
-				if !pool.registerActive(ctx, ref, h, false) {
+				if !pool.registerActive(ctx, ref, h) {
 					t.Fatal("registerActive failed")
 				}
 				pool.releaseIdle(ctx, ref, h)

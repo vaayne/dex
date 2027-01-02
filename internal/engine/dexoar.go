@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vaayne/dex/harness/ai"
@@ -425,10 +426,12 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
 	events := make(chan dexoar.SessionEvent, 256)
 	doneCh := make(chan struct{})
-	var quotaRejected bool
+	var quotaRejected, skipReplace bool
 	defer func() {
 		before := failure
-		replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure)
+		if !skipReplace {
+			replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure)
+		}
 		if quotaRejected && failure == before && h.OnQuotaRejection != nil {
 			h.OnQuotaRejection()
 		}
@@ -449,16 +452,44 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	}
 
 	independent := strings.HasPrefix(p.Request.Origin, IndependentRequestOrigin)
+	ownerRef := p.Request.Ref
+	var runtimeKey, profileBotID string
+	if p.Request.Ref.ID != 0 {
+		ownerRef, runtimeKey, profileBotID, err = a.dexOARPoolIdentity(ctx, p.Request.Ref)
+		if err != nil {
+			return "", oarError("OAR session is unavailable", redactDexOARText(err.Error(), b.ExternalID), b)
+		}
+	}
 	var pool *dexOARPool
+	var slot *dexOARSlot
 	var handle *dexOARHandle
 	var reused bool
+	poolSlotHeld := false
+	handleReady := false
+	var doneOnce sync.Once
+	closeDone := func() { doneOnce.Do(func() { close(doneCh) }) }
+
+	defer func() {
+		if !handleReady {
+			closeDone()
+			if handle != nil {
+				handle.setEventSink(nil)
+				_ = handle.close(ctx)
+			}
+			if pool != nil && slot != nil && poolSlotHeld {
+				pool.abortTurnOpen(ctx, ownerRef, slot)
+			}
+		}
+	}()
+
 	if p.Request.Ref.ID != 0 {
 		pool = a.dexOARPool()
-		var err error
-		handle, reused, err = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp, independent)
-		if err != nil {
-			return "", oarError("Could not close the previous OAR session", err.Error(), b)
+		var acquireErr error
+		slot, handle, reused, acquireErr = pool.acquireForTurn(ctx, ownerRef, conn, fp, independent)
+		if acquireErr != nil {
+			return "", oarError("Could not close the previous OAR session", redactDexOARText(acquireErr.Error(), b.ExternalID), b)
 		}
+		poolSlotHeld = slot != nil
 	}
 	target := p.Request.Target
 	if reused && (target.Model.ModelID != handle.model || effort != handle.effort) {
@@ -478,12 +509,14 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			}
 		}
 		if !configured {
-			pool.evict(p.Request.Ref, handle)
-			if err := handle.close(ctx); err != nil {
-				return "", oarError("Could not close the previous OAR session", err.Error(), b)
+			if err := pool.reopenForTurn(ctx, ownerRef, slot); err != nil {
+				return "", oarError("Could not close the previous OAR session", redactDexOARText(err.Error(), b.ExternalID), b)
 			}
 			handle, reused = nil, false
 		}
+	}
+	if reused && pool != nil && slot != nil {
+		pool.finishConfigure(ownerRef, slot)
 	}
 
 	if !reused {
@@ -523,27 +556,34 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		}
 
 		handle = &dexOARHandle{
-			api:      api,
-			conn:     conn,
-			fp:       fp,
-			model:    target.Model.ModelID,
-			effort:   effort,
-			mcpReady: mode == "",
-			cleanup:  sessionCleanup,
+			api:          api,
+			conn:         conn,
+			fp:           fp,
+			model:        target.Model.ModelID,
+			effort:       effort,
+			mcpReady:     mode == "",
+			cleanup:      sessionCleanup,
+			runtimeKey:   runtimeKey,
+			profileBotID: profileBotID,
 		}
 		handle.setEventSink(sink)
 
 		res, err := api.OpenSession(ctx, openParams, handle.dispatchEvent)
 		if err != nil {
 			// The open RPC can have an unknown result. It carries no input.
+			if isDexOARSessionInUse(err) {
+				// Another writer owns the thread: never rotate the binding or replay input.
+				skipReplace = true
+				if h.OnResumeBusy != nil {
+					h.OnResumeBusy(ctx)
+				}
+				return "", "The CLI thread is currently busy; try again shortly."
+			}
 			if h.OnUnsent != nil && (errors.Is(err, outbound.ErrOffline) || errors.Is(err, outbound.ErrUnknown)) {
 				h.OnUnsent()
 			}
-			close(doneCh)
+			closeDone()
 			handle.setEventSink(nil)
-			if sessionCleanup != nil {
-				sessionCleanup()
-			}
 			if !fresh && isDexOARResumeRefused(err) {
 				return "", oarResumeRefused
 			}
@@ -556,7 +596,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			if ok, userErr := dexOARSetupError(err, b.remote != nil); ok {
 				return "", userErr.Error()
 			}
-			return "", oarError("OAR run failed", err.Error(), b)
+			return "", oarError("OAR run failed", redactDexOARText(err.Error(), b.ExternalID), b)
 		}
 		handle.handleID = res.HandleID
 		handle.sessionID = res.SessionID
@@ -564,20 +604,21 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		if res.SessionID != "" {
 			handle.fp.externalID = res.SessionID
 		}
-		if pool != nil {
-			if !pool.registerActive(ctx, p.Request.Ref, handle, independent) {
-				close(doneCh)
+		if slot != nil {
+			if !pool.completeTurnOpen(ctx, ownerRef, slot, handle, independent) {
+				closeDone()
 				handle.setEventSink(nil)
-				_ = handle.close(ctx)
 				return "", CLIUnknownOutcome
 			}
 		}
+		handleReady = true
 	} else {
 		handle.setEventSink(sink)
+		handleReady = true
 	}
 
 	defer func() {
-		close(doneCh)
+		closeDone()
 		handle.setEventSink(nil)
 		// Record any accepted steer before the caller commits the assistant reply.
 		handle.inputMu.Lock()
@@ -590,24 +631,25 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		if mode != "" && b.bridge != nil && b.bridge.used != nil && b.bridge.used() {
 			handle.mcpReady = true
 		}
-		if failure == "" && run.failed == "" && run.finished && pool != nil {
-			if handle.mcpReady {
-				pool.releaseIdle(ctx, p.Request.Ref, handle)
-				return
-			}
+		keep := failure == "" && run.failed == "" && run.finished && handle.mcpReady
+		if !keep && failure == "" && run.failed == "" && run.finished && slot != nil && !handle.mcpReady {
 			slog.WarnContext(ctx, "evict OAR session without healthy MCP bridge",
 				"provider", target.Model.Provider, "runner", fp.runnerID, "reused", reused)
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !keep {
 			abortCtx, abortCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			_, _ = api.Abort(abortCtx, handle.handleID)
 			abortCancel()
 		}
-		if pool != nil {
-			pool.evict(p.Request.Ref, handle)
+		var closeErr error
+		if slot != nil && pool != nil {
+			closeErr = pool.releaseTurn(ctx, ownerRef, slot, handle, keep)
+			poolSlotHeld = false
+		} else {
+			closeErr = handle.close(ctx)
 		}
-		if err := handle.close(ctx); err != nil {
-			detail := oarError("Could not close the OAR session", err.Error(), b)
+		if closeErr != nil {
+			detail := oarError("Could not close the OAR session", redactDexOARText(closeErr.Error(), b.ExternalID, handle.fp.externalID, handle.sessionID), b)
 			if quotaRejected {
 				quotaRejected = false
 				failure += " " + detail
@@ -731,7 +773,22 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	return run.reply(), ""
 }
 
+func isDexOARSessionInUse(err error) bool {
+	rpcErr, ok := errors.AsType[*dexoar.RPCError](err)
+	if !ok || rpcErr.ErrorName() != "SessionUnavailableError" {
+		return false
+	}
+	if reason := rpcErr.ErrorReason(); reason != "" {
+		return reason == "in_use"
+	}
+	msg := strings.ToLower(rpcErr.Message)
+	return strings.Contains(msg, "already has an active writer") || strings.Contains(msg, "already controlled on this connection")
+}
+
 func isDexOARResumeRefused(err error) bool {
+	if isDexOARSessionInUse(err) {
+		return false
+	}
 	rpcErr, ok := errors.AsType[*dexoar.RPCError](err)
 	if !ok {
 		return false

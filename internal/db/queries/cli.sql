@@ -10,6 +10,9 @@ DELETE FROM cli_bindings WHERE session_id = ?;
 -- name: SetCliSeenInput :execrows
 UPDATE cli_bindings SET seen_input = @seen_input WHERE session_id = @session_id;
 
+-- name: RestoreCliSeenInput :execrows
+UPDATE cli_bindings SET seen_input = @seen_input WHERE session_id = @session_id AND provider_id = @provider_id AND external_id = @external_id AND seen_input = 0;
+
 -- name: SetCliUsage :execrows
 UPDATE cli_bindings SET usage_json = @usage_json WHERE session_id = @session_id;
 
