@@ -147,6 +147,10 @@ func (s *Service) patchProject(ctx context.Context, p *Project, patch ProjectPat
 }
 
 func (s *Service) UpdateProject(ctx context.Context, id string, patch ProjectPatch) (Project, error) {
+	return s.updateProject(ctx, id, patch, nil)
+}
+
+func (s *Service) updateProject(ctx context.Context, id string, patch ProjectPatch, check func(context.Context, *sqlc.Queries) error) (Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, err := s.Project(ctx, id)
@@ -163,6 +167,16 @@ func (s *Service) UpdateProject(ctx context.Context, id string, patch ProjectPat
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
+	if check != nil {
+		// Take the SQLite writer before re-checking caller authority so Stop or channel
+		// revocation cannot commit between the check and the Project update.
+		if err = q.LockBotWriter(ctx); err != nil {
+			return Project{}, err
+		}
+		if err = check(ctx, q); err != nil {
+			return Project{}, err
+		}
+	}
 	if patch.Workdir != nil {
 		if _, err = q.PinProjectLocations(ctx, sqlc.PinProjectLocationsParams{Project: id}); err != nil {
 			return Project{}, err

@@ -89,12 +89,16 @@ a Project or the Project ID for one Project. Combine this with `botId` to
 filter by assignee, schedule owner or Version publisher.
 
 Agents can use `project_list`, `project_get`, `project_create` and
-`project_update` with the same access checks as the Bot tools. Only a direct
-Owner message can authorize a write. The tools call the Project service
+`project_update`. Outside a Project, all four tools use the same access checks
+as the Bot tools. Inside a Project, only a valid Project Main on a direct Owner
+message can call `project_update`, and only when the target resolves uniquely to
+its own Project ID. Other Project Sessions, non-Owner inputs, `project_create`,
+and Bot or Provider write tools stay blocked. The tools call the Project service
 without a control token. The list returns only IDs and names. For a read or
 update, set `project` to an ID or a unique name. An exact ID takes priority.
 If a name matches several Projects without regard to case, the tool returns
-only candidate IDs and names. Select an ID before you retry.
+candidate IDs and names for reads or when the caller may update at least one
+match, and rejects otherwise. Select an ID before you retry.
 
 For `project_create`, supply a name and a canonical UUIDv7 `requestId`.
 Reuse both the ID and the same fields on retry. For `project_update`, omit

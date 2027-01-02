@@ -517,7 +517,10 @@ The catalog includes these platform tools when the native selection permits them
   capabilities per provider. Results keep the API key private. Writes require
   an explicit Owner request in Main.
 - [Projects](bots.md#projects): `project_list`, `project_get`, `project_create`,
-  and `project_update`. Writes require a direct Owner message.
+  and `project_update`. Outside a Project, writes require a direct Owner message.
+  Inside a Project, only a valid Project Main on a direct Owner message can call
+  `project_update` for its own Project ID. Other Project Sessions, non-Owner
+  inputs, `project_create`, and Bot or Provider write tools stay blocked.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
   Memory tools use the [Session and Bot scopes](bots.md#memory).
