@@ -17,7 +17,6 @@ import (
 )
 
 type workReads struct {
-	mu    sync.Mutex
 	group workReadGroup
 }
 

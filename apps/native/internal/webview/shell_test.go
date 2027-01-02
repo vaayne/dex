@@ -39,7 +39,7 @@ func TestShellHandlerStrictAllowlistAndCSP(t *testing.T) {
 		{http.MethodGet, "/index.html", http.StatusNotFound},
 	} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
 		h.ServeHTTP(rec, req)
 		if rec.Code != tc.status {
 			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, rec.Code, tc.status)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json/v2"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -89,14 +88,6 @@ func removeWorkspaceOrigin(origins []string, origin string) []string {
 	return out
 }
 
-func workspaceShortLabel(origin string) string {
-	u, err := url.Parse(origin)
-	if err == nil && u.Host != "" {
-		return u.Host
-	}
-	return origin
-}
-
 // nativeShellState is the sanitized state snapshot sent to DexShellWebView.
 // Stored credentials MUST NEVER appear in this struct.
 type nativeShellState struct {
@@ -137,6 +128,8 @@ func phaseName(p connectionPhase) string {
 		return "offline"
 	case online:
 		return "online"
+	case editAddress, switchWorkspace:
+		return "edit"
 	default:
 		return "edit"
 	}

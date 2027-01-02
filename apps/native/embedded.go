@@ -300,6 +300,8 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 			info.Platform = "ios"
 		case core.OSAndroid:
 			info.Platform = "android"
+		case core.OSWindows, core.OSLinux, core.OSWeb:
+			info.Platform = ""
 		}
 		if info.Managed == "page" && info.Store == "" && cx.Env().OS() == core.OSIOS {
 			info.Store = "App Store"

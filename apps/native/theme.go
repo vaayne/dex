@@ -13,17 +13,6 @@ func androidPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSAndroid
 }
 
-func shellSizes(cx *core.Scope) tokens.Sizes {
-	if touchPlatform(cx) {
-		sizes := tokens.Touch()
-		if androidPlatform(cx) {
-			sizes.Target = 48
-		}
-		return sizes
-	}
-	return tokens.Pointer()
-}
-
 func dexTheme() *core.Theme {
 	theme := core.DefaultTheme().Clone()
 	applyThemeTokens(&theme.Light, tokens.Light())
@@ -67,20 +56,4 @@ func applyThemeTokens(p *core.Palette, c tokens.Colors) {
 
 func colorStyle(color func() core.Color) func() core.Style {
 	return func() core.Style { return core.Style{Color: color()} }
-}
-
-func shellIcon(svg func() *core.SVG, size core.Points, color func() core.Color) core.Icon {
-	return core.Icon{
-		SVG:       svg(),
-		Style:     core.Style{Width: core.Pt(size), Height: core.Pt(size)},
-		StyleFunc: colorStyle(color),
-	}
-}
-
-func labelText(content func() string, size core.Points, weight core.FontWeight, color func() core.Color) core.Text {
-	return core.Text{
-		ContentFunc: content,
-		Style:       core.Style{FontSize: size, FontWeight: weight},
-		StyleFunc:   colorStyle(color),
-	}
 }
