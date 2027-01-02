@@ -26,10 +26,10 @@ type Summary struct {
 }
 
 type Filter struct {
-	ProjectID                                string
-	BotID, OwnerBotID, Status, Source, Keys  string
-	IncludeClosed                            bool
-	Blocked, InReview                        *bool
+	ProjectID                               string
+	BotID, OwnerBotID, Status, Source, Keys string
+	IncludeClosed                           bool
+	Blocked, InReview                       *bool
 }
 
 func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {

@@ -50,8 +50,8 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayl
 		RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
 		DirectDesktopExternal: android, HTMLPreview: preview, ArtifactViewer: artifactViewerSupported(cx),
 		SwitchWorkspace: true, LocalWorkspace: local,
-		EmbeddedDesktopViewer: env.OS() == core.OSMacOS || env.OS() == core.OSIOS || android,
-		TailRemoteRecall:      android || env.OS() == core.OSIOS,
+		EmbeddedDesktopViewer:  env.OS() == core.OSMacOS || env.OS() == core.OSIOS || android,
+		TailRemoteRecall:       android || env.OS() == core.OSIOS,
 		NativeArtifactDownload: true, NativeOAuth: true,
 	}
 	if env.OS() == core.OSMacOS {
