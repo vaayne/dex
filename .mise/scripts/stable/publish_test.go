@@ -56,6 +56,11 @@ func TestUserStopsBeforeWrites(t *testing.T) {
 	s = standard(t)
 	s.active = true
 	s.start(day, "Release is active", "")
+	for _, bad := range []string{"", "maybe"} {
+		s = standard(t)
+		s.mac = bad
+		s.start(day, "Invalid SELF_HOSTED_MAC", "")
+	}
 }
 func TestUserRetriesChecks(t *testing.T) {
 	t.Parallel()

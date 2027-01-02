@@ -66,7 +66,7 @@ func command(env, name string, args ...string) string {
 func main() {
 	token := os.Getenv("RELEASE_APP_TOKEN")
 	must(os.Unsetenv("RELEASE_APP_TOKEN"))
-	r := release{source: os.Getenv("GITHUB_SHA"), app: os.Getenv("RELEASE_APP_SLUG"), token: token, mac: cmp.Or(os.Getenv("SELF_HOSTED_MAC"), "true"), run: command, pause: func() { time.Sleep(15 * time.Second) }, report: func(s string) {
+	r := release{source: os.Getenv("GITHUB_SHA"), app: os.Getenv("RELEASE_APP_SLUG"), token: token, mac: os.Getenv("SELF_HOSTED_MAC"), run: command, pause: func() { time.Sleep(15 * time.Second) }, report: func(s string) {
 		fmt.Println(s)
 		if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
 			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0666)

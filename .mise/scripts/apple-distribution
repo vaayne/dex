@@ -1,34 +1,214 @@
 #!/usr/bin/env bash
-# Run on a fresh macOS runner after the Apple checks.
+# Manage an isolated temporary keychain and run Apple release signing/distribution.
+# Safe to run on persistent macOS runners: serializes access per user, sweeps only
+# script-managed stale keychains/scratch directories, and restores the keychain list.
 set -euo pipefail
 umask 077
+
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 case "${1:-}" in
-  mac|server|ios) target=$1 ;;
+  mac|server|ios|cleanup) target=$1 ;;
   *) exit 2 ;;
 esac
+
 if [[ $target == ios ]]; then
   developer_dir=$(bun "$script_dir/ios-xcode.ts")
   export DEVELOPER_DIR="$developer_dir"
 fi
 
-work=$(mktemp -d)
-keychain="$work/dex.keychain-db"
-original=()
-while IFS= read -r path; do
-  original+=("${path//\"/}")
-done < <(security list-keychains -d user | sed 's/^ *//')
-cleanup() {
-  security list-keychains -d user -s "${original[@]}"
-  security delete-keychain "$keychain" || true
-  rm -rf "$work"
+ensure_private_dir() {
+  local dir=$1
+  if [[ -z "$dir" || -L "$dir" ]]; then
+    echo "Refusing empty or symlink directory: $dir" >&2
+    return 1
+  fi
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  if [[ ! -d "$dir" || -L "$dir" || ! -O "$dir" ]]; then
+    echo "Directory is not owned by the current user or is a symlink: $dir" >&2
+    return 1
+  fi
+  (cd "$dir" && pwd -P)
 }
-trap cleanup EXIT
+
+if [[ -n "${DEX_APPLE_STATE_DIR:-}" ]]; then
+  state_raw="$DEX_APPLE_STATE_DIR"
+elif [[ "$(uname -s)" == Darwin ]]; then
+  state_raw="${HOME:?}/Library/Caches/dex-apple-distribution"
+else
+  state_raw="${TMPDIR:-/tmp}/dex-apple-distribution-$(id -u)"
+fi
+state_dir=$(ensure_private_dir "$state_raw")
+scratch_root=$(ensure_private_dir "$state_dir/scratch")
+
+lock_file="$state_dir/lock"
+if [[ -L "$lock_file" ]]; then
+  echo "Refusing symlink lock file: $lock_file" >&2
+  exit 1
+fi
+exec 9>"$lock_file"
+if command -v lockf >/dev/null 2>&1; then
+  lockf 9
+elif command -v flock >/dev/null 2>&1; then
+  flock 9
+else
+  echo "Neither lockf nor flock is available to serialize Apple signing." >&2
+  exit 1
+fi
+
+is_managed_keychain() {
+  local kc=$1 name parent parent_name grandparent grandparent_real
+  name=$(basename "$kc")
+  case "$name" in
+    dex-ci-signing-*.keychain-db) ;;
+    *) return 1 ;;
+  esac
+  parent=$(dirname "$kc")
+  parent_name=$(basename "$parent")
+  case "$parent_name" in
+    dex-ci-signing.*) ;;
+    *) return 1 ;;
+  esac
+  grandparent=$(dirname "$parent")
+  if [[ -L "$grandparent" || ! -d "$grandparent" ]]; then
+    return 1
+  fi
+  grandparent_real=$(cd "$grandparent" && pwd -P)
+  if [[ "$grandparent_real" != "$scratch_root" ]]; then
+    return 1
+  fi
+  if [[ -e "$parent" || -L "$parent" ]]; then
+    if [[ ! -d "$parent" || -L "$parent" || ! -O "$parent" ]]; then
+      return 1
+    fi
+  fi
+  if [[ -e "$kc" || -L "$kc" ]]; then
+    if [[ ! -f "$kc" || -L "$kc" || ! -O "$kc" ]]; then
+      return 1
+    fi
+  fi
+  return 0
+}
+
+kept=()
+stale=()
+sweep_stale_keychains() {
+  kept=()
+  stale=()
+  local keychain_list line
+  keychain_list=$(security list-keychains -d user) || return $?
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line#"${line%%[![:blank:]]*}"}
+    line=${line%"${line##*[![:blank:]]}"}
+    [[ -z "$line" ]] && continue
+    case "$line" in
+      \"*\")
+        line=${line#\"}
+        line=${line%\"}
+        ;;
+      \"*|*\")
+        echo "Malformed keychain search list entry: $line" >&2
+        return 1
+        ;;
+    esac
+    case "$line" in
+      /*) ;;
+      *)
+        echo "Expected absolute keychain path, got: $line" >&2
+        return 1
+        ;;
+    esac
+    if is_managed_keychain "$line"; then
+      stale+=("$line")
+    else
+      kept+=("$line")
+    fi
+  done <<EOF
+$keychain_list
+EOF
+  if (( ${#stale[@]} > 0 )); then
+    local restore_status=0
+    if (( ${#kept[@]} > 0 )); then
+      security list-keychains -d user -s "${kept[@]}" || restore_status=$?
+    else
+      security list-keychains -d user -s || restore_status=$?
+    fi
+    local k parent
+    for k in "${stale[@]}"; do
+      security lock-keychain "$k" 2>/dev/null || true
+      security delete-keychain "$k" 2>/dev/null || true
+      rm -f "$k"
+      parent=$(dirname "$k")
+      if [[ -d "$parent" && ! -L "$parent" && -O "$parent" ]]; then
+        rm -rf "$parent"
+      fi
+    done
+    if (( restore_status != 0 )); then
+      return "$restore_status"
+    fi
+  fi
+}
+
+sweep_scratch_dirs() {
+  local entry
+  for entry in "$scratch_root"/dex-ci-signing.*; do
+    [[ -e "$entry" || -L "$entry" ]] || continue
+    if [[ -d "$entry" && ! -L "$entry" && -O "$entry" ]]; then
+      rm -rf "$entry"
+    fi
+  done
+}
+
+if [[ $target == cleanup ]]; then
+  cleanup_status=0
+  if command -v security >/dev/null 2>&1; then
+    sweep_stale_keychains || cleanup_status=$?
+  fi
+  sweep_scratch_dirs
+  exit "$cleanup_status"
+fi
+
+sweep_stale_keychains
+sweep_scratch_dirs
+
+# Isolate signing and App Store Connect commands from ambient host settings or web sessions.
+unset NSGO_APP_STORE_KEY NSGO_APP_STORE_KEY_ID NSGO_APP_STORE_ISSUER DEX_MAC_SIGN_ID NSGO_APPLE_WEB_SESSION NSGO_APPLE_WEB_SESSION_DIR
+export NSGO_DISABLE_APPLE_WEB_SESSION=1
+
+work=$(mktemp -d "$scratch_root/dex-ci-signing.XXXXXX")
+keychain="$work/dex-ci-signing-$$.keychain-db"
+
+cleanup_run() {
+  local status=$?
+  local restore_status=0
+  trap - EXIT INT TERM
+  if (( ${#kept[@]} > 0 )); then
+    security list-keychains -d user -s "${kept[@]}" || restore_status=$?
+  else
+    security list-keychains -d user -s || restore_status=$?
+  fi
+  security lock-keychain "$keychain" 2>/dev/null || true
+  security delete-keychain "$keychain" 2>/dev/null || true
+  rm -rf "$work"
+  if (( status == 0 && restore_status != 0 )); then
+    exit "$restore_status"
+  fi
+  exit "$status"
+}
+trap cleanup_run EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 7200 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
-security list-keychains -d user -s "$keychain" "${original[@]}"
+if (( ${#kept[@]} > 0 )); then
+  security list-keychains -d user -s "$keychain" "${kept[@]}"
+else
+  security list-keychains -d user -s "$keychain"
+fi
+
 # Xcode can have the required intermediates even if the login keychain lacks them.
 resources="$(xcode-select -p)/../SharedFrameworks/DVTFoundation.framework/Versions/A/Resources"
 for ca in AppleWWDRCA-2030 DeveloperIDCA-G2; do
@@ -36,10 +216,14 @@ for ca in AppleWWDRCA-2030 DeveloperIDCA-G2; do
     security add-certificates -k "$keychain" "$resources/$ca.cer"
   fi
 done
-printf %s "${IDENTITY_B64:?}" | base64 -D > "$work/identity.p12"
+
+printf %s "${IDENTITY_B64:?}" | base64 -d > "$work/identity.p12"
 security import "$work/identity.p12" -k "$keychain" -P "${DEX_P12_PASSWORD:?}" -T /usr/bin/codesign
+rm -f "$work/identity.p12"
 unset DEX_P12_PASSWORD IDENTITY_B64
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+unset password
+
 identity=$(security find-identity -v -p codesigning "$keychain" |
   awk '/^[[:space:]]*[0-9]+[)]/ { print $2; n++ } END { exit n != 1 }')
 printf '%s\n' "${ASC_PRIVATE_KEY:?}" > "$work/key.p8"
@@ -58,9 +242,9 @@ case "$target" in
   ios) ;;
 esac
 
-for target in APP SHARE WIDGETS; do
-  var="DEX_${target}_B64"
-  printf %s "${!var}" | base64 -D > "$work/$target.mobileprovision"
+for profile in APP SHARE WIDGETS; do
+  var="DEX_${profile}_B64"
+  printf %s "${!var}" | base64 -d > "$work/$profile.mobileprovision"
 done
 unset DEX_APP_B64 DEX_SHARE_B64 DEX_WIDGETS_B64
 version=$(<VERSION)
@@ -74,6 +258,6 @@ ipa=("$work"/ios/releases/*.ipa)
 ditto -x -k "${ipa[0]}" "$work/check"
 bun ../../.mise/scripts/verify-ios.ts "$work/check/Payload/Dex.app"
 go tool nsgo publish ios -dry-run "${ipa[0]}"
-if [[ $TESTFLIGHT == true ]]; then
+if [[ ${TESTFLIGHT:-false} == true ]]; then
   go tool nsgo publish ios "${ipa[0]}"
 fi
