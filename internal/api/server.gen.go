@@ -4414,9 +4414,11 @@ type WorkPage struct {
 
 // WorkTask defines model for WorkTask.
 type WorkTask struct {
+	AssigneeBotId   *string        `json:"assigneeBotId,omitempty"`
 	AttentionReason *string        `json:"attentionReason,omitempty"`
 	Key             string         `json:"key"`
 	NeedsAttention  bool           `json:"needsAttention"`
+	OwnerBotId      *string        `json:"ownerBotId,omitempty"`
 	ProjectId       *string        `json:"projectId,omitempty"`
 	Status          TaskStatus     `json:"status"`
 	Title           string         `json:"title"`
@@ -4820,11 +4822,14 @@ type ListTasksParams struct {
 	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
 
 	// Keys Comma-separated Task keys referenced by the transcript.
-	Keys     *string     `form:"keys,omitempty" json:"keys,omitempty"`
-	BotId    *string     `form:"botId,omitempty" json:"botId,omitempty"`
-	Status   *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
-	Blocked  *bool       `form:"blocked,omitempty" json:"blocked,omitempty"`
-	InReview *bool       `form:"inReview,omitempty" json:"inReview,omitempty"`
+	Keys  *string `form:"keys,omitempty" json:"keys,omitempty"`
+	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
+
+	// OwnerBotId Filter Tasks by tree owner (coordinator for Project Tasks, owner_bot_id fallback assignee_bot_id otherwise).
+	OwnerBotId *string     `form:"ownerBotId,omitempty" json:"ownerBotId,omitempty"`
+	Status     *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
+	Blocked    *bool       `form:"blocked,omitempty" json:"blocked,omitempty"`
+	InReview   *bool       `form:"inReview,omitempty" json:"inReview,omitempty"`
 
 	// Source A linked Source namespace or its prefix before a slash.
 	Source        *string `form:"source,omitempty" json:"source,omitempty"`
@@ -4853,8 +4858,15 @@ type MarkWorkSeenJSONBody = []WorkUnread
 
 // ListWorkSessionsParams defines parameters for ListWorkSessions.
 type ListWorkSessionsParams struct {
+	// BotId Legacy Bot filter (matches assignee/root Bot while keeping multi-level subtrees intact).
 	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
-	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// OwnerBotId Filter whole work trees by owner (coordinator for Project Tasks, owner_bot_id fallback assignee_bot_id for standalone Tasks, root Bot for standalone Sessions).
+	OwnerBotId *string `form:"ownerBotId,omitempty" json:"ownerBotId,omitempty"`
+
+	// ProjectId Filter whole work trees by Project ID (or none for work without a Project).
+	ProjectId *string `form:"projectId,omitempty" json:"projectId,omitempty"`
+	Q         *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Pins Comma-separated pinned Work keys.
 	Pins       *string `form:"pins,omitempty" json:"pins,omitempty"`
@@ -11801,6 +11813,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// ------------- Optional query parameter "ownerBotId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ownerBotId", r.URL.Query(), &params.OwnerBotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ownerBotId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ownerBotId", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "status" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -12063,6 +12088,32 @@ func (siw *ServerInterfaceWrapper) ListWorkSessions(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "botId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ownerBotId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ownerBotId", r.URL.Query(), &params.OwnerBotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ownerBotId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ownerBotId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "projectId", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "projectId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "projectId", Err: err})
 		}
 		return
 	}
