@@ -3,7 +3,7 @@ import { AlertCircle, ArrowLeft, Globe, Laptop, Plus, RefreshCw, Trash2, X } fro
 import { postNativeShell, useNativeShellState, type NativeShellState } from "../lib/native-shell-bridge";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { Field, Input } from "./form";
 
 export function WorkspaceAccessCard({
   title,

@@ -12,7 +12,7 @@ import { queryClient } from "../lib/queries";
 import { newId } from "../lib/utils";
 import { sidebarRowLead, sidebarGear } from "../lib/sidebar-styles";
 import { useListScroll, WorkContext } from "./work-state";
-import { MainPane, ShellContext } from "./page";
+import { FramedPage, ShellContext } from "./page";
 import { AdaptiveOverlay } from "./dialog";
 import { Input, Select } from "./form";
 import { Button } from "./ui/button";
@@ -124,37 +124,22 @@ export function ProjectsPage() {
   const rows = projects.data?.projects.filter((p) => p.name.toLowerCase().includes(term));
 
   return (
-    <MainPane
+    <FramedPage
       headerTitle="Projects"
-      headerActions={
+      title="Projects"
+      actions={
         <Button
-          size="icon"
-          variant="ghost"
-          className="size-11 lg:size-8"
+          variant="secondary"
           aria-label="New project"
           title="New project"
           onClick={() => openCreateProject(true)}
+          className="h-11 max-lg:w-11 lg:h-10"
         >
-          <Plus aria-hidden />
+          <Plus aria-hidden /> <span className="max-lg:sr-only">New project</span>
         </Button>
       }
     >
-      <div
-        ref={content}
-        className="mx-auto flex w-full max-w-[816px] flex-col gap-3 px-3.5 py-3 lg:px-6 lg:py-5"
-      >
-        <div className="mb-1 hidden items-center justify-between gap-4 lg:flex">
-          <h1
-            id="page-title"
-            tabIndex={-1}
-            className="font-display text-3xl leading-dex-display font-dex-display tracking-[-0.03em] text-foreground outline-none"
-          >
-            Projects
-          </h1>
-          <Button variant="secondary" onClick={() => openCreateProject(true)}>
-            <Plus aria-hidden /> New project
-          </Button>
-        </div>
+      <div ref={content} className="flex flex-col gap-3">
         <Input
           type="search"
           aria-label="Search projects"
@@ -203,7 +188,7 @@ export function ProjectsPage() {
           {projects.error ? <Failure error={projects.error} /> : null}
         </nav>
       </div>
-    </MainPane>
+    </FramedPage>
   );
 }
 

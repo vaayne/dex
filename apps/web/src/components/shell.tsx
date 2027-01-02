@@ -658,6 +658,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       </div>
       <Dialog open={isMobile && menu} onOpenChange={setMenu}>
         <DialogContent
+          instant
           showCloseButton={false}
           aria-label="Navigation"
           className="dex-nav-drawer fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[min(320px,85vw)] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"

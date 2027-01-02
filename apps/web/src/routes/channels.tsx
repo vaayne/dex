@@ -590,7 +590,7 @@ function useTelegramForm({
         type="button"
         size="sm"
         variant="secondary"
-        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+        className="max-lg:min-h-11 pointer-coarse:min-h-11"
         onClick={onClose}
         disabled={save.isPending}
       >
@@ -599,7 +599,7 @@ function useTelegramForm({
       <Button
         type="button"
         size="sm"
-        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+        className="max-lg:min-h-11 pointer-coarse:min-h-11"
         onClick={submit}
         disabled={save.isPending}
       >
@@ -651,7 +651,7 @@ function TelegramInlineEdit({
           variant="ghost"
           size="sm"
           aria-label="Back to Telegram"
-          className="-ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="-ml-2 max-lg:min-h-11 pointer-coarse:min-h-11"
           disabled={pending}
           onClick={onClose}
         >

@@ -272,7 +272,7 @@ export function handoffNativeArtifactLink(href: string): boolean {
 
 export function isLocalNativeWorkspace(origin?: string, userAgent?: string): boolean {
   if (!isNativeWorkspace(userAgent)) return false;
-  const location = globalThis.location;
+  const location = globalThis.window?.location ?? globalThis.location;
   const currentOrigin = origin ?? location?.origin;
 
   return (

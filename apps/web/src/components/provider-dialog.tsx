@@ -400,7 +400,7 @@ export function ProviderDialog({
           {picked ? (
             <Button
               variant="ghost"
-              className="justify-start rounded-md px-0 text-muted-foreground max-sm:h-11"
+              className="justify-start rounded-md px-0 text-muted-foreground max-lg:h-11 pointer-coarse:h-11"
               onClick={() => choose(isCli ? "browse-cli" : null)}
             >
               <ArrowLeft aria-hidden /> {isCli ? "Change tool" : "Change provider"}
@@ -594,7 +594,7 @@ export function ProviderDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="w-full justify-between rounded-none border-0 border-t border-border px-0 max-sm:h-11"
+                  className="w-full justify-between rounded-none border-0 border-t border-border px-0 max-lg:h-11 pointer-coarse:h-11"
                   aria-expanded={advanced}
                   onClick={() => setAdvanced(!advanced)}
                 >

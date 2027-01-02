@@ -913,15 +913,22 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
 
-    // Mobile touch viewport: single-line Chat header with no secondary Task bar or Timeline link.
+    // Mobile touch viewport: single-line Chat header keeps the compact Task key link with no second bar.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
     await expect(browser.locator("[data-task-context-bar]")).toHaveCount(0);
-    await expect(screen.getByRole("link", `${task.key}: Open Task Timeline`)).toHaveCount(0);
     const mobileHeader = browser.locator("header.dex-chat-titlebar");
     await expect(mobileHeader).toBeVisible();
-    await expect(mobileHeader).not.toContainText(task.key);
+    const mobileTaskLink = mobileHeader.getByRole("link", `${task.key}: Open Task Timeline`);
+    await expect(mobileTaskLink).toBeVisible();
+    await expect(mobileTaskLink).toHaveText(task.key);
     await expect(mobileHeader).not.toContainText(bot.name);
+    expect(
+      await browser.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    await mobileTaskLink.click();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
     await screen.getByRole("button", "Board", { exact: true }).click();
     await expect(screen.getByTestId("session-rail")).toBeVisible();
     await expect(screen.getByRole("link", `Back to ${bot.name} Main`)).toBeVisible();

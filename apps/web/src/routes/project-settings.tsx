@@ -325,7 +325,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
                     value={detailsValue.name}
-                    className="max-sm:h-11 max-sm:text-base"
+                    className="max-lg:h-11 max-lg:text-base"
                     onChange={(event) => editDetail("name", event.target.value)}
                   />
                 )}
@@ -336,7 +336,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                     id={id}
                     placeholder="Short summary for this project"
                     value={detailsValue.description}
-                    className="max-sm:h-11 max-sm:text-base"
+                    className="max-lg:h-11 max-lg:text-base"
                     onChange={(event) => editDetail("description", event.target.value)}
                   />
                 )}
@@ -352,7 +352,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                 size="sm"
                 variant="ghost"
                 disabled={!detailsDirty || detailsMutation.isPending}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                className="max-lg:min-h-11 pointer-coarse:min-h-11"
                 onClick={() => {
                   setDetailsDraft({});
                   detailsMutation.reset();
@@ -364,7 +364,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                 type="submit"
                 size="sm"
                 disabled={!detailsDirty || nameInvalid || detailsMutation.isPending}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                className="max-lg:min-h-11 pointer-coarse:min-h-11"
               >
                 {detailsMutation.isPending ? (
                   <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
@@ -418,7 +418,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  className="max-sm:size-11 pointer-coarse:size-11"
+                  className="max-lg:size-11 pointer-coarse:size-11"
                   aria-label="Copy path"
                   onClick={async () => {
                     try {
@@ -438,7 +438,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                   variant="ghost"
                   size="sm"
                   disabled={workdirPending}
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  className="max-lg:min-h-11 pointer-coarse:min-h-11"
                   onClick={() => {
                     void clearLocation().catch(() => {});
                   }}
@@ -452,7 +452,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
                 variant="outline"
                 size="sm"
                 disabled={workdirPending}
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                className="max-lg:min-h-11 pointer-coarse:min-h-11"
                 onClick={() => {
                   clearWorkdirMutation.reset();
                   setEditingLocation(true);

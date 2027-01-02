@@ -1,60 +1,26 @@
-import { isNativeWorkspace } from "../lib/native-host";
-import { ChevronsUpDown, Globe, Laptop } from "lucide-react";
+import { useHostFeatures } from "../lib/native-host";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
 
 // The native WebView handles activation of this link.
 export const workspaceSettingsHref = "dex-workspace://settings";
 
-export function getWorkspaceInfo() {
-  if (!isNativeWorkspace()) return null;
+export function useWorkspaceInfo() {
+  const { switchWorkspace, localWorkspace } = useHostFeatures();
 
-  const { host, origin, protocol } = window.location;
+  if (!switchWorkspace) return null;
 
-  if (
-    origin === "dex-local://workspace" ||
-    (protocol === "dex-local:" && host === "workspace") ||
-    origin === "https://local.dex.internal"
-  ) {
+  const { host, origin } = window.location;
+
+  if (localWorkspace) {
     return { label: "Local Workspace", subtitle: "On this device", isLocal: true, origin };
   }
 
   return { label: host || origin, subtitle: "Remote server", isLocal: false, origin };
 }
 
-export function WorkspaceSwitcher({ className }: { className: string }) {
-  const workspace = getWorkspaceInfo();
-
-  if (!workspace) return null;
-
-  const Icon = workspace.isLocal ? Laptop : Globe;
-  const label = `Switch workspace, ${workspace.label}`;
-
-  return (
-    <div className={className}>
-      <a
-        href={workspaceSettingsHref}
-        aria-label={label}
-        title={label}
-        className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-      >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card">
-          <Icon className="size-3.5" aria-hidden />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-sm font-medium leading-tight text-foreground">
-            {workspace.label}
-          </span>
-          <span className="truncate text-xs leading-tight text-muted-foreground">{workspace.subtitle}</span>
-        </span>
-        <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      </a>
-    </div>
-  );
-}
-
 export function WorkspaceSettings() {
-  const workspace = getWorkspaceInfo();
+  const workspace = useWorkspaceInfo();
 
   if (!workspace) return null;
 

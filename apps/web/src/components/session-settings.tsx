@@ -84,7 +84,7 @@ export function SessionModel({
           <Button
             variant="ghost"
             size="sm"
-            className="dex-touch-row h-8 min-w-11 max-w-[55%] shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground"
+            className="dex-touch-row h-8 min-w-11 max-w-[62%] @lg/composer:max-w-[55%] shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground"
             aria-label="Set model"
             disabled={pending}
             title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
@@ -152,7 +152,7 @@ export function SessionLocation({
       aria-expanded={open}
       title={title}
       className={cn(
-        "dex-touch-row h-8 min-w-11 max-w-full flex-1 justify-start @lg/composer:max-w-max gap-1 rounded-md px-1.5 text-xs hover:text-foreground",
+        "dex-touch-row h-8 min-w-11 max-w-[38%] shrink justify-start @lg/composer:max-w-max gap-1 rounded-md px-1.5 text-xs hover:text-foreground",
         quiet ? "text-muted-foreground/75" : "text-muted-foreground",
       )}
     >

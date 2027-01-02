@@ -7,7 +7,7 @@ import { ProjectSelect } from "./project-nav";
 import { Field, Select } from "./form";
 import { Failure } from "./feedback";
 
-const control = "truncate max-sm:h-11 pointer-coarse:h-11";
+const control = "truncate max-lg:h-11 pointer-coarse:h-11";
 
 export function useCreationProject(initial = "") {
   const projects = useQuery(listProjectsOptions());
@@ -114,7 +114,7 @@ export function CreationFields({
 
 export function CreationActions({ children }: { children: ReactNode }) {
   return (
-    <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:max-w-xs [&>button]:min-w-0 max-sm:[&>button]:h-11 pointer-coarse:[&>button]:h-11">
+    <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:max-w-xs [&>button]:min-w-0 max-lg:[&>button]:h-11 pointer-coarse:[&>button]:h-11">
       {children}
     </div>
   );

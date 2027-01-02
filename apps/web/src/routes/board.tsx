@@ -131,7 +131,7 @@ export function BoardPage({
   const held = useQuery(heldEventsOptions());
 
   const tasks = useQuery(
-    listTasksOptions({ query: { includeClosed: true, projectId: project, botId: bot } }),
+    listTasksOptions({ query: { includeClosed: true, projectId: project, ownerBotId: bot } }),
   );
 
   const viewKey = JSON.stringify([project, bot, term]);
@@ -321,7 +321,7 @@ export function BoardPage({
           <BoardKpiCard
             name="needs-you"
             compact={isMobile}
-            onClick={isMobile && needsReady && boardNeedsYouCount > 0 ? () => jumpTo("Needs you") : undefined}
+            onClick={needsReady && boardNeedsYouCount > 0 ? () => jumpTo("Needs you") : undefined}
             label="Needs you"
             count={needsReady ? boardNeedsYouCount : "—"}
             dotClass={boardNeedsYouCount > 0 ? "bg-orange-solid" : "bg-muted-foreground/35"}
@@ -335,9 +335,7 @@ export function BoardPage({
           <BoardKpiCard
             name="in-progress"
             compact={isMobile}
-            onClick={
-              isMobile && kpiReady && groups.inProgress.length > 0 ? () => jumpTo("In progress") : undefined
-            }
+            onClick={kpiReady && groups.inProgress.length > 0 ? () => jumpTo("In progress") : undefined}
             label="In progress"
             count={kpiReady ? groups.inProgress.length : "—"}
             dotClass={groups.inProgress.length > 0 ? "bg-green-solid" : "bg-muted-foreground/35"}
@@ -351,7 +349,7 @@ export function BoardPage({
             name="queue"
             compact={isMobile}
             onClick={
-              isMobile && kpiReady && groups.waiting.length + groups.upNextReady.length > 0
+              kpiReady && groups.waiting.length + groups.upNextReady.length > 0
                 ? () => jumpTo(groups.waiting.length ? "Waiting" : "Up Next")
                 : undefined
             }
@@ -370,9 +368,7 @@ export function BoardPage({
             count={kpiReady ? completedDoneCount : "—"}
             dotClass="bg-green-solid"
             compact={isMobile}
-            onClick={
-              groups.completed.length > 0 && (!isMobile || kpiReady) ? () => jumpTo("Completed") : undefined
-            }
+            onClick={kpiReady && groups.completed.length > 0 ? () => jumpTo("Completed") : undefined}
             caption={
               kpiReady && cancelledCount > 0
                 ? `${completedDoneCount} done · ${cancelledCount} cancelled`
@@ -527,67 +523,52 @@ function BoardKpiCard({
   highlight?: boolean;
   onClick?: () => void;
 }) {
-  if (compact) {
-    return (
-      <button
-        type="button"
-        data-board-kpi={name}
-        disabled={!onClick}
-        onClick={onClick}
-        className={cn(
-          "flex min-h-11 min-w-0 flex-col justify-center rounded-dex-row px-1 text-left text-xs text-muted-foreground tabular-nums outline-none enabled:hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
-          highlight && "bg-orange-tint/15",
-        )}
-      >
-        <span className="flex w-full flex-wrap items-center gap-x-1.5 font-medium">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClass)} />
-          {label}
-          {onClick ? <ChevronRight className="size-3 shrink-0" aria-hidden /> : null}
-          <span className="ml-auto font-display text-2xl leading-none font-dex-display text-foreground">
-            {count}
-          </span>
-        </span>
-        {caption ? <span>{caption}</span> : null}
-      </button>
-    );
-  }
-
   const inner = (
     <>
-      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-        <span>{label}</span>
+      <span className="flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClass)} />
-      </div>
-      <div className="font-display text-2xl leading-none font-dex-display text-foreground tabular-nums">
+        <span className="min-w-0 truncate">{label}</span>
+        {onClick ? <ChevronRight className="ml-auto size-3 shrink-0 lg:hidden" aria-hidden /> : null}
+      </span>
+      <span className="font-display text-2xl leading-none font-dex-display text-foreground tabular-nums">
         {count}
-      </div>
-      {caption ? <p className="truncate text-xs text-muted-foreground tabular-nums">{caption}</p> : null}
+      </span>
+      {caption ? (
+        <span className="truncate text-xs text-muted-foreground tabular-nums">{caption}</span>
+      ) : null}
     </>
   );
 
   const cardClass = cn(
-    "flex flex-col gap-1 px-3.5 py-2.5 text-left transition-colors",
-    highlight && "border-orange/30 bg-orange-tint/15",
+    "flex min-h-11 min-w-0 flex-col justify-center gap-1 text-left transition-colors",
+    compact ? "rounded-dex-row px-1 py-1.5" : "px-3.5 py-2.5",
+    highlight && (compact ? "bg-orange-tint/15" : "border-orange/30 bg-orange-tint/15"),
     onClick && "cursor-pointer hover:bg-accent/50",
   );
 
-  if (onClick) {
+  const body = onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-1 rounded-dex-row text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {inner}
+    </button>
+  ) : (
+    inner
+  );
+
+  if (compact) {
     return (
-      <InsetCard data-board-kpi={name} className={cardClass}>
-        <button
-          type="button"
-          onClick={onClick}
-          className="flex flex-col gap-1 rounded-dex-row text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {inner}
-        </button>
-      </InsetCard>
+      <div data-board-kpi={name} className={cardClass}>
+        {body}
+      </div>
     );
   }
 
   return (
     <InsetCard data-board-kpi={name} className={cardClass}>
-      {inner}
+      {body}
     </InsetCard>
   );
 }

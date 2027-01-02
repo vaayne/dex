@@ -272,12 +272,12 @@ body,
   }
 
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] {
-    --dex-shell-inset: 6px;
+    --dex-shell-inset: 10px;
   }
 
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-shell {
-    gap: 6px;
-    padding: 6px;
+    gap: var(--dex-shell-inset);
+    padding: var(--dex-shell-inset);
   }
 
   html.dex-thin-shell[data-host="macos"][data-macos-titlebar="true"] .dex-shell[data-sidebar-open="false"] {

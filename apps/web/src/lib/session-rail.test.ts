@@ -308,3 +308,112 @@ test("workView maps Task workStates accurately and partitions unread branches ou
   expect(view.groups.Unread[0]!.unreadItems).toEqual([{ botId: "bot-a", id: 12, seenAt: 1_500 }]);
   expect(view.groups.Recent.map((b) => [b.root.key, b.root.label])).toEqual([["T-24", "Ready"]]);
 });
+
+test("workView reconstructs multi-level cross-Bot trees and aggregates unread/needs/active recursively", () => {
+  const botB: WorkBot = { ...botFixture, id: "bot-b", name: "Beta" };
+
+  const view = workView(
+    [botFixture, botB],
+    {
+      pinned: [],
+      needs: [],
+      active: [],
+      recent: [
+        {
+          root: makeWorkItem({
+            key: "T-300",
+            task: {
+              key: "T-300",
+              title: "Multi-level Task",
+              status: "in_progress",
+              ownerBotId: "bot-a",
+              assigneeBotId: "bot-b",
+              needsAttention: false,
+            },
+            botId: "bot-b",
+            session: makeSession({ id: 100, title: "Delivery" }),
+          }),
+          children: [
+            makeWorkItem({
+              botId: "bot-b",
+              key: "bot-b:101",
+              session: makeSession({ id: 101, parentId: 100, title: "Child" }),
+            }),
+            makeWorkItem({
+              botId: "bot-a",
+              key: "bot-a:102",
+              session: makeSession({
+                id: 102,
+                parentId: 101,
+                title: "Grandchild cross-bot",
+                activity: { state: "attention" },
+              }),
+              results: [
+                {
+                  runId: "run-grandchild",
+                  automationId: "auto-1",
+                  automationName: "Check",
+                  botId: "bot-a",
+                  sessionId: 102,
+                  outcome: "changed",
+                  read: false,
+                  summary: "ok",
+                  createdAt: 1_800,
+                  runnerId: "local",
+                  cwd: "",
+                },
+              ],
+            }),
+            makeWorkItem({
+              botId: "bot-b",
+              key: "bot-b:103",
+              session: makeSession({ id: 103, parentId: 999, title: "Orphan fallback" }),
+            }),
+          ],
+        },
+        {
+          // Cycle guard: colliding IDs pointing at each other attach under root without looping.
+          root: makeWorkItem({
+            botId: "bot-a",
+            key: "bot-a:200",
+            session: makeSession({ id: 200, title: "Standalone root" }),
+          }),
+          children: [
+            makeWorkItem({
+              botId: "bot-a",
+              key: "bot-a:201",
+              session: makeSession({ id: 201, parentId: 202, title: "Cycle A" }),
+            }),
+            makeWorkItem({
+              botId: "bot-a",
+              key: "bot-a:202",
+              session: makeSession({ id: 202, parentId: 201, title: "Cycle B" }),
+            }),
+          ],
+        },
+      ],
+      remaining: 0,
+      unread: [{ botId: "bot-a", id: 102, seenAt: 1_500 }],
+      attentionCount: 1,
+    },
+    2_000,
+  );
+
+  expect(view.groups.Unread).toHaveLength(1);
+  const taskBranch = view.groups.Unread[0]!;
+  expect(taskBranch.descendantCount).toBe(3);
+  expect(taskBranch.hasUnread).toBe(true);
+  expect(taskBranch.hasNeeds).toBe(true);
+  expect(taskBranch.unreadItems).toEqual([{ botId: "bot-a", id: 102, seenAt: 1_500 }]);
+  expect(view.unreadResults).toEqual(["run-grandchild"]);
+  expect(taskBranch.children.map((node) => node.root.key)).toEqual(["bot-b:101", "bot-b:103"]);
+  expect(taskBranch.children[0]!.descendantCount).toBe(1);
+  expect(taskBranch.children[0]!.hasNeeds).toBe(true);
+  expect(taskBranch.children[0]!.children[0]!.root.key).toBe("bot-a:102");
+
+  const standalone = view.groups.Recent[0]!;
+  expect(standalone.descendantCount).toBe(2);
+  // 201 attaches under 202; 202's parent 201 would close a cycle, so 202 falls back to root.
+  expect(standalone.children.map((node) => node.root.key)).toEqual(["bot-a:202"]);
+  expect(standalone.children[0]!.children.map((node) => node.root.key)).toEqual(["bot-a:201"]);
+});

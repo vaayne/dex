@@ -148,7 +148,7 @@ function useWorkdirForm(props: WorkdirFormProps) {
       ) : (
         <Select
           id="workdir-runner"
-          className="w-full max-sm:h-11 pointer-coarse:h-11"
+          className="w-full max-lg:h-11 pointer-coarse:h-11"
           value={runnerId}
           disabled={busy || !runnersLoaded}
           onChange={(event) => setChoice(event.target.value)}
@@ -192,7 +192,7 @@ function useWorkdirForm(props: WorkdirFormProps) {
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="shrink-0 max-sm:size-11 pointer-coarse:size-11"
+            className="shrink-0 max-lg:size-11 pointer-coarse:size-11"
             aria-label="Copy path"
             onClick={async () => {
               try {
@@ -298,7 +298,7 @@ export function WorkdirPanel({
         )}
         {directorySection}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5 max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5 max-lg:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
         {footer}
       </div>
     </div>

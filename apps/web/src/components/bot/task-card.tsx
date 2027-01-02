@@ -469,7 +469,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             <button
               type="button"
               onClick={toggleExpanded}
-              className="min-w-0 flex-1 truncate text-left hover:text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal"
+              className="min-w-0 flex-1 truncate text-left hover:text-foreground max-lg:line-clamp-2 max-lg:whitespace-normal"
               title={summary.text}
             >
               {summary.text}
@@ -647,7 +647,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       value={noteText}
                       disabled={busy}
                       onChange={(event) => setNoteText(event.target.value)}
-                      className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
+                      className="h-8 flex-1 text-sm dex-touch-row max-lg:text-base"
                     />
                     <Button type="submit" size="xs" disabled={!noteText.trim() || busy} className="h-8 px-3">
                       <Send aria-hidden className="size-3.5" />
@@ -672,7 +672,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       value={reviewFeedback}
                       disabled={busy}
                       onChange={(event) => setReviewFeedback(event.target.value)}
-                      className="h-8 flex-1 text-sm dex-touch-row max-sm:text-base"
+                      className="h-8 flex-1 text-sm dex-touch-row max-lg:text-base"
                     />
                     <div className="flex shrink-0 items-center gap-1.5">
                       <Button

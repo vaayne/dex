@@ -1077,27 +1077,31 @@ function Session({
                   open={visible && locationOpen}
                   onOpenChange={setLocationOpen}
                 />
-                <ContextRing
-                  usage={contextUsage}
-                  botId={botId}
-                  sessionId={sessionId}
-                  modelName={(model.ok ? model : fallback).label}
-                  provider={providerKind(
-                    model.ok || !fallback.ok
-                      ? provider
-                      : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
-                  )}
-                  compacting={compacting}
-                  compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
-                  onCompact={
-                    canCompact && !empty && !running && !pending && !compacting
-                      ? async () => {
-                          await compactCommand.run("");
-                        }
-                      : undefined
-                  }
-                />
               </>
+            ) : null
+          }
+          contextControl={
+            confirmedSession ? (
+              <ContextRing
+                usage={contextUsage}
+                botId={botId}
+                sessionId={sessionId}
+                modelName={(model.ok ? model : fallback).label}
+                provider={providerKind(
+                  model.ok || !fallback.ok
+                    ? provider
+                    : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
+                )}
+                compacting={compacting}
+                compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
+                onCompact={
+                  canCompact && !empty && !running && !pending && !compacting
+                    ? async () => {
+                        await compactCommand.run("");
+                      }
+                    : undefined
+                }
+              />
             ) : null
           }
           commands={commands}

@@ -165,7 +165,7 @@ export function RowTime({ at }: { at: number }) {
   const now = useNow();
 
   return (
-    <span className="hidden w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums lg:inline">
+    <span className="inline w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
       {compactAgo(at, now)}
     </span>
   );

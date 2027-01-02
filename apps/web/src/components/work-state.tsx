@@ -118,6 +118,8 @@ export function useWorkQuery(enabled: boolean) {
   const { filter } = useContext(WorkContext)!;
   const chatBot = filter.bot;
   const { query, pins, limit, unreadOnly } = filter;
+  const projectFilter = chatBot.startsWith("project:") ? chatBot.slice("project:".length) : undefined;
+  const ownerBotId = !projectFilter && chatBot ? chatBot : undefined;
   const [search, setSearch] = useState(query.trim());
 
   useEffect(() => {
@@ -128,7 +130,8 @@ export function useWorkQuery(enabled: boolean) {
 
   const options = listWorkSessionsOptions({
     query: {
-      botId: chatBot || undefined,
+      ownerBotId,
+      projectId: projectFilter,
       q: search || undefined,
       pins: pins.join(",") || undefined,
       limit: search ? undefined : limit,

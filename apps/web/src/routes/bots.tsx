@@ -87,17 +87,7 @@ export function BotsPage() {
             aria-label="Search workspace"
             aria-haspopup="dialog"
             onClick={openSearch}
-            className="size-11 rounded-lg lg:hidden"
-          >
-            <Search aria-hidden />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Search workspace"
-            aria-haspopup="dialog"
-            onClick={openSearch}
-            className="hidden size-10 lg:inline-flex"
+            className="size-11 rounded-lg lg:size-10 lg:border lg:border-border lg:bg-card lg:hover:bg-accent"
           >
             <Search aria-hidden />
           </Button>

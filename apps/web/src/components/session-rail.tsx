@@ -26,7 +26,7 @@ import {
   writeSessionRailWidth,
   workLink,
   type WorkBot,
-  type WorkRow,
+  type WorkBranchView,
   type workView,
 } from "../lib/session-rail";
 import { markWorkSeen } from "../api/generated/sdk.gen";
@@ -137,7 +137,12 @@ export function SessionRail({
   }, [open, searchOpen, searchRequest, consumedSearchRef]);
   const summary = useQuery({ ...boardAttentionOptions(), enabled: open });
   const held = useQuery({ ...heldEventsOptions(), enabled: open });
-  const items = attentionItems(summary.data, held.data, chatBot);
+  const projectFilter = chatBot?.startsWith("project:") ? chatBot.slice("project:".length) : undefined;
+
+  const items = projectFilter
+    ? { setup: [], held: undefined, questions: [], results: [] }
+    : attentionItems(summary.data, held.data, chatBot);
+
   const controlsError = summary.error ?? held.error;
   const term = filter.query.trim().toLowerCase();
   const setup = filter.unreadOnly ? [] : items.setup.filter((item) => item.name.toLowerCase().includes(term));
@@ -191,21 +196,34 @@ export function SessionRail({
     onNavigate?.();
   }
 
+  function collectBranchResultIds(branch: WorkBranchView): string[] {
+    const own = branch.root.results.filter((result) => !result.read).map((result) => result.runId);
+
+    for (const child of branch.children) {
+      own.push(...collectBranchResultIds(child));
+    }
+
+    return own;
+  }
+
   function renderRow({
-    row,
+    branch,
     compact,
-    isChild = false,
-    children = [],
+    depth = 0,
+    rootOwnerBotId,
     expanded = false,
-    branchUnread = [],
   }: {
-    row: WorkRow;
+    branch: WorkBranchView;
     compact: boolean;
-    isChild?: boolean;
-    children?: WorkRow[];
+    depth?: number;
+    rootOwnerBotId: string;
     expanded?: boolean;
-    branchUnread?: WorkUnread[];
   }) {
+    const isChild = depth > 0;
+    const row = branch.root;
+    const children = branch.children;
+    const branchUnread = branch.unreadItems;
+
     const {
       key,
       title,
@@ -223,20 +241,17 @@ export function SessionRail({
     const bot = projectBot(owner, projects.data?.projects, task?.projectId ?? session?.projectId);
     const isTaskRoot = Boolean(task);
 
-    const rowUnreadItems = isChild
-      ? unreadRows.filter((item) => item.botId === bot.id && item.id === session?.id)
-      : branchUnread.length
-        ? branchUnread
-        : unreadRows.filter((item) => item.botId === bot.id && item.id === session?.id);
+    const executorDiffers = isChild
+      ? owner.id !== rootOwnerBotId
+      : Boolean(task?.ownerBotId && task.ownerBotId !== owner.id);
 
-    const resultIds = [
-      ...results.filter((result) => !result.read).map((result) => result.runId),
-      ...(!isChild
-        ? children.flatMap((child) =>
-            child.results.filter((result) => !result.read).map((result) => result.runId),
-          )
-        : []),
-    ];
+    const childMeta = isChild && executorDiffers ? bot.name : undefined;
+
+    const rowUnreadItems = branchUnread.length
+      ? branchUnread
+      : unreadRows.filter((item) => item.botId === bot.id && item.id === session?.id);
+
+    const resultIds = collectBranchResultIds(branch);
 
     const current =
       bot.id === botId &&
@@ -246,13 +261,27 @@ export function SessionRail({
     const pinned = filter.pins.includes(key);
     const shortcut = showHints && !isChild ? shortcuts.indexOf(row) + 1 : 0;
     const hoverKey = "rail-session:" + key;
-    const signal = unread || (!isChild && !expanded && children.some((child) => child.unread));
+    const signal = unread || (!expanded && branch.hasUnread);
+    const collapsedNeeds = !expanded && children.length > 0 && branch.hasNeeds;
+    const collapsedActive = !expanded && children.length > 0 && branch.hasActive;
     const taskKey = isChild ? undefined : (task?.key ?? session?.taskKey);
-    const showSubtitle = bot.settingsReadOnly || Boolean(label) || (!isChild && !compact);
+
+    const showSubtitle =
+      bot.settingsReadOnly || Boolean(label) || Boolean(childMeta) || (!isChild && !compact);
+
     const canMarkRead = rowUnreadItems.length > 0 || resultIds.length > 0;
     const hasHoverActions = true;
+    const descendantCount = branch.descendantCount;
 
-    const description = [title, bot.name, taskKey, label, signal ? "Unread" : undefined]
+    const description = [
+      title,
+      bot.name,
+      taskKey,
+      label,
+      signal ? "Unread" : undefined,
+      collapsedNeeds ? "Descendants need attention" : undefined,
+      !isChild && descendantCount > 0 && !expanded ? `${descendantCount} child sessions` : undefined,
+    ]
       .filter(Boolean)
       .join(", ");
 
@@ -272,6 +301,11 @@ export function SessionRail({
 
     const rowBody = (
       <>
+        {depth >= 4 ? (
+          <span aria-hidden className="shrink-0 text-xs text-muted-foreground/70">
+            ↳
+          </span>
+        ) : null}
         <span className="relative shrink-0">
           <BotAvatar
             bot={bot}
@@ -280,7 +314,9 @@ export function SessionRail({
           />
           {signal ? (
             <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-blue-solid ring-2 ring-sidebar" />
-          ) : beacon === "running" ? (
+          ) : collapsedNeeds ? (
+            <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-orange-solid ring-2 ring-sidebar" />
+          ) : beacon === "running" || collapsedActive ? (
             <span className="absolute -bottom-0.5 -right-0.5 dex-beacon" data-tone="running" />
           ) : null}
         </span>
@@ -300,8 +336,11 @@ export function SessionRail({
           {showSubtitle ? (
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="min-w-0 truncate">
-                {bot.name}
+                {childMeta ?? bot.name}
                 {isTaskRoot && taskKey ? ` · ${taskKey}` : ""}
+                {!isChild && task?.ownerBotId && task.ownerBotId !== owner.id
+                  ? ` · run by ${owner.name}`
+                  : ""}
                 {results.length > 1 ? ` · ${results.length} results` : ""}
               </span>
               {label && badgeStatus ? (
@@ -322,7 +361,7 @@ export function SessionRail({
         ) : toggleTaskChildren ? (
           <span className="inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums text-muted-foreground">
             <GitBranch className="size-3.5" />
-            {children.length}
+            {descendantCount}
             <ChevronRight className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
           </span>
         ) : !children.length ? (
@@ -411,13 +450,13 @@ export function SessionRail({
           <Button
             variant="ghost"
             size="sm"
-            aria-label={`${title}, ${children.length} child sessions`}
+            aria-label={`${title}, ${descendantCount} child sessions`}
             aria-expanded={expanded}
             onClick={() => setFilter({ ...filter, expanded: { ...filter.expanded, [key]: !expanded } })}
             className="mr-1 h-6 shrink-0 gap-0.5 rounded-dex-row px-1.5 text-xs tabular-nums text-muted-foreground hover:text-foreground"
           >
             <GitBranch className="size-3.5" />
-            {children.length}
+            {descendantCount}
             <ChevronRight className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
           </Button>
         ) : null}
@@ -482,6 +521,29 @@ export function SessionRail({
             </Button>
           ) : null}
         </div>
+      </div>
+    );
+  }
+
+  function renderBranch(branch: WorkBranchView, depth: number, compact: boolean, rootOwnerBotId: string) {
+    const expanded =
+      filter.expanded[branch.root.key] ?? (Boolean(term) || branch.children.some((child) => child.hasNeeds));
+
+    const nextDepth = depth + 1;
+
+    return (
+      <div key={branch.root.key} data-rail-depth={depth}>
+        {renderRow({ branch, compact: depth > 0 || compact, depth, rootOwnerBotId, expanded })}
+        {expanded && branch.children.length ? (
+          <div
+            className={cn(
+              "mt-0.5 space-y-0.5 border-l-2 pl-2",
+              nextDepth <= 3 ? "ml-3 border-border/70" : "ml-0 border-border/40",
+            )}
+          >
+            {branch.children.map((child) => renderBranch(child, nextDepth, true, rootOwnerBotId))}
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -568,7 +630,11 @@ export function SessionRail({
           {!full ? (
             <Link
               to="/board"
-              search={{ project: projectId, bot: filter.bot || undefined, q: filter.query || undefined }}
+              search={{
+                project: projectFilter ?? projectId,
+                bot: projectFilter ? undefined : filter.bot || undefined,
+                q: filter.query || undefined,
+              }}
               state={{ returnTo: href }}
               aria-label="Expand Board to full page"
               disabled={projectLoading}
@@ -608,6 +674,15 @@ export function SessionRail({
               {projectBot(bot).name}
             </option>
           ))}
+          {projects.data?.projects.length ? (
+            <optgroup label="Projects">
+              {projects.data.projects.map((proj) => (
+                <option key={proj.id} value={`project:${proj.id}`}>
+                  {proj.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
       </div>
       {searchOpen ? (
@@ -622,7 +697,7 @@ export function SessionRail({
             type="search"
             aria-label="Search tasks and sessions"
             placeholder="Search tasks and sessions"
-            className="h-8 border-transparent bg-muted/55 pr-8 pl-8 text-xs focus-visible:border-ring focus-visible:bg-card max-sm:min-h-10 pointer-coarse:min-h-10"
+            className="h-8 border-transparent bg-muted/55 pr-8 pl-8 text-xs focus-visible:border-ring focus-visible:bg-card max-lg:min-h-10 pointer-coarse:min-h-10"
             value={filter.query}
             onChange={(event) => {
               if (!searchExpanded) setSearchExpanded(true);
@@ -658,7 +733,7 @@ export function SessionRail({
                 searchButton.current?.focus();
               }
             }}
-            className="absolute right-0.5 top-1/2 -translate-y-1/2 size-7 text-muted-foreground hover:text-foreground max-sm:size-9 pointer-coarse:size-9"
+            className="absolute right-0.5 top-1/2 -translate-y-1/2 size-7 text-muted-foreground hover:text-foreground max-lg:size-9 pointer-coarse:size-9"
           >
             <X className="size-3.5" aria-hidden />
           </Button>
@@ -682,7 +757,7 @@ export function SessionRail({
               params={{ botId: target.id }}
               activeOptions={{ exact: true }}
               onClick={followLink}
-              className="mb-1 flex min-h-8 items-center gap-1.5 rounded-dex-field px-2 py-1 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/65 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-10 pointer-coarse:min-h-10"
+              className="mb-1 flex min-h-8 items-center gap-1.5 rounded-dex-field px-2 py-1 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/65 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-10 pointer-coarse:min-h-10"
             >
               {target.id === botId ? (
                 <ArrowLeft className="size-3.5 shrink-0" aria-hidden />
@@ -760,35 +835,14 @@ export function SessionRail({
                     ) : null}
                   </h2>
                   <div className="space-y-0.5">
-                    {group.map(({ root, children, unreadItems }) => {
-                      const expanded =
-                        filter.expanded[root.key] ?? (Boolean(term) || children.some((child) => child.needs));
-
-                      const isCompact = name === "Recent";
-
-                      return (
-                        <div key={root.key}>
-                          {renderRow({
-                            row: root,
-                            compact: isCompact,
-                            children,
-                            expanded,
-                            branchUnread: unreadItems,
-                          })}
-                          {expanded && children.length ? (
-                            <div className="mt-0.5 ml-4 space-y-0.5 border-l-2 border-border/70 pl-2">
-                              {children.map((child) =>
-                                renderRow({
-                                  row: child,
-                                  compact: true,
-                                  isChild: true,
-                                }),
-                              )}
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })}
+                    {group.map((branch) =>
+                      renderBranch(
+                        branch,
+                        0,
+                        name === "Recent",
+                        branch.root.task?.ownerBotId ?? branch.root.bot.id,
+                      ),
+                    )}
                     {name === "Needs you" && extraNeeds ? (
                       <ul className="px-1">
                         <BoardAttentionControls

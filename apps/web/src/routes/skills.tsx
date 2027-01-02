@@ -21,12 +21,7 @@ import { Badge } from "../components/ui/badge";
 import { buttonVariants } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { useBotId } from "../lib/bot-scope";
-import {
-  isLocalNativeWorkspace,
-  isNativeWorkspace,
-  runNativeMcpOAuth,
-  supportsNativeOAuth,
-} from "../lib/native-host";
+import { useHostFeatures, runNativeMcpOAuth } from "../lib/native-host";
 
 export function BotIntegrationsPage({
   section,
@@ -213,6 +208,7 @@ function StateBadge({
 export function useAuthorizeMcp(botId?: string) {
   const queryClient = useQueryClient();
   const mounted = useRef(false);
+  const { nativeOAuth, localWorkspace } = useHostFeatures();
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -224,8 +220,8 @@ export function useAuthorizeMcp(botId?: string) {
 
   return useMutation({
     mutationFn: async ({ name, scope }: { name: string; scope: IntegrationScope }) => {
-      const nativeHost = isNativeWorkspace() && supportsNativeOAuth();
-      const inLocal = isLocalNativeWorkspace();
+      const nativeHost = nativeOAuth;
+      const inLocal = localWorkspace;
       const updateApp = "Update the Dex app to authorize MCP connections in a local workspace.";
 
       if (inLocal && !nativeHost) throw new Error(updateApp);

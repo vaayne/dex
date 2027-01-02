@@ -18,7 +18,7 @@ import { renderMarkdown, type Components } from "../../lib/markdown";
 import {
   artifactLinkTarget,
   handoffNativeArtifactLink,
-  hasNativeBridge,
+  useHostFeatures,
   useNativeBackOverlay,
 } from "../../lib/native-host";
 import { cn } from "../../lib/utils";
@@ -101,9 +101,10 @@ const markdown: Components = {
     const { clipped } = useContext(MarkdownState);
     const router = useRouter({ warn: false });
     const target = href ? artifactLinkTarget(href) : undefined;
+    const { nativeArtifactDownload } = useHostFeatures();
 
     // Native WebViews block raw Artifact documents when they follow the link without a click event.
-    const destination = target?.kind === "version" && hasNativeBridge() ? previewHref(target) : href;
+    const destination = target?.kind === "version" && nativeArtifactDownload ? previewHref(target) : href;
 
     return (
       <a
