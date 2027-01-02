@@ -1,7 +1,7 @@
 import * as Bloub from "@meowsora/bloub-react";
-import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
+import { CircleCheck, Clock, Folder, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Bot } from "../api/generated/types.gen";
+import type { Bot, Project } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -326,5 +326,63 @@ export function BotAvatarStack({ bots }: { bots: readonly BotAvatarChoice[] }) {
       </TooltipTrigger>
       <TooltipContent className="wrap-anywhere">{names}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/**
+ * Renders a Project icon: Bloub specs reuse BotAvatar, legacy emoji/text values stay readable,
+ * and empty icons show the default Folder mark.
+ */
+export function ProjectIcon({
+  project,
+  size = 20,
+  className,
+  thinking = false,
+  follow = false,
+}: {
+  project: Pick<Project, "id" | "name" | "icon">;
+  size?: number;
+  className?: string;
+  thinking?: boolean;
+  follow?: boolean;
+}) {
+  if (parseBloubAvatar(project.icon)) {
+    return (
+      <BotAvatar
+        bot={{ id: project.id, name: project.name, avatar: project.icon }}
+        size={size}
+        thinking={thinking}
+        follow={follow}
+        className={cn("rounded-md", className)}
+      />
+    );
+  }
+
+  if (project.icon.trim()) {
+    return (
+      <span
+        aria-hidden
+        data-project-icon="legacy"
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center truncate leading-none",
+          size >= 48 ? "text-3xl" : size >= 32 ? "text-lg" : "text-sm",
+          className,
+        )}
+      >
+        {project.icon}
+      </span>
+    );
+  }
+
+  return (
+    <Folder
+      aria-hidden
+      data-project-icon="default"
+      className={cn(
+        "shrink-0 text-muted-foreground",
+        size >= 48 ? "size-9" : size >= 32 ? "size-5" : "size-4",
+        className,
+      )}
+    />
   );
 }

@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { putBotAvatarImage } from "../api/generated/sdk.gen";
 import { getBotQueryKey, listBotsQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
@@ -14,6 +14,7 @@ import {
   bloubForms,
   bloubPalette,
   BotAvatar,
+  parseBloubAvatar,
   resolveBloubAvatar,
   type BloubColorId,
   type BloubFormId,
@@ -28,10 +29,15 @@ type AvatarMode = "plush" | "flat" | "upload";
 
 type PreviewState = "idle" | "thinking";
 
-const modeOptions: readonly { id: AvatarMode; label: string }[] = [
+const allModeOptions: readonly { id: AvatarMode; label: string }[] = [
   { id: "plush", label: "Plush" },
   { id: "flat", label: "Flat" },
   { id: "upload", label: "Upload" },
+];
+
+const bloubModeOptions: readonly { id: AvatarMode; label: string }[] = [
+  { id: "plush", label: "Plush" },
+  { id: "flat", label: "Flat" },
 ];
 
 const previewStateOptions: readonly { id: PreviewState; label: string }[] = [
@@ -43,10 +49,10 @@ function titleCase(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1);
 }
 
-function initialMode(bot: BotAvatarChoice): AvatarMode {
-  if (bot.avatar === "upload") return "upload";
+function initialMode(entityId: string, entityName: string, value: string, allowUpload: boolean): AvatarMode {
+  if (allowUpload && value === "upload") return "upload";
 
-  return resolveBloubAvatar(bot).style;
+  return resolveBloubAvatar({ id: entityId, name: entityName, avatar: value }).style;
 }
 
 function avatarSummary(bot: BotAvatarChoice): string {
@@ -57,54 +63,88 @@ function avatarSummary(bot: BotAvatarChoice): string {
   return `${titleCase(resolved.style)} · ${titleCase(resolved.form)} · ${titleCase(resolved.color)}`;
 }
 
-/** The avatar section of Bot settings: compact summary row by default, expanding into the picker on edit. */
-export function BotAvatarSettings({
-  bot,
+/** Shared Bloub identity picker reused by Bot avatars and Project icons. */
+export function BloubIdentityPicker({
+  entityId,
+  entityName,
+  value,
+  label,
+  changeLabel,
+  editLabel,
+  summary,
+  description,
+  clearLabel,
+  allowUpload = false,
+  alwaysBloub = false,
+  renderPreview,
+  onSelect,
+  onUpload,
+  busy,
+  error,
+  errorTitle,
   defaultExpanded = false,
+  previewTestId = "avatar-live-preview",
+  showSummary = false,
 }: {
-  bot: BotAvatarChoice;
+  entityId: string;
+  entityName: string;
+  value: string;
+  label: string;
+  changeLabel: string;
+  editLabel: string;
+  summary: string;
+  description: string;
+  clearLabel: string;
+  allowUpload?: boolean;
+  alwaysBloub?: boolean;
+  renderPreview: (opts: {
+    previewValue: string;
+    size: number;
+    className: string;
+    thinking: boolean;
+    follow: boolean;
+    expanded: boolean;
+  }) => ReactNode;
+  onSelect: (nextValue: string) => void;
+  onUpload?: (file: File) => void;
+  busy: boolean;
+  error?: unknown;
+  errorTitle: string;
   defaultExpanded?: boolean;
+  previewTestId?: string;
+  showSummary?: boolean;
 }) {
-  const botId = useBotId();
   const file = useRef<HTMLInputElement>(null);
-  const resolved = resolveBloubAvatar(bot);
+  const parsed = parseBloubAvatar(value);
+  const fallback = resolveBloubAvatar({ id: entityId, name: entityName, avatar: value });
   const [editing, setEditing] = useState(defaultExpanded);
-  const [mode, setMode] = useState<AvatarMode>(() => initialMode(bot));
+  const [mode, setMode] = useState<AvatarMode>(() => initialMode(entityId, entityName, value, allowUpload));
   const [previewState, setPreviewState] = useState<PreviewState>("idle");
-
   const [notice, setNotice] = useState("");
+  const [prevValue, setPrevValue] = useState(value);
 
-  const choose = useMutation({
-    mutationFn: (avatar: string) => saveBot(botId, (saved) => ({ ...saved, avatar })),
-  });
+  // Follow external changes (for example after saving or clearing) without overriding active tab edits.
+  if (value !== prevValue) {
+    setPrevValue(value);
 
-  const upload = useMutation({
-    mutationFn: async (image: File) => {
-      await putBotAvatarImage({ path: { botId }, body: { file: image }, throwOnError: true });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: getBotQueryKey({ path: { botId } }) }),
-        queryClient.invalidateQueries({ queryKey: listBotsQueryKey() }),
-      ]);
-      setMode("upload");
-    },
-  });
+    if (allowUpload && value === "upload") setMode("upload");
+    else if (parsed) setMode(parsed.style);
+  }
 
-  const busy = choose.isPending || upload.isPending;
-  const error = choose.error ?? upload.error;
-  const { form: activeForm, color: activeColor } = resolved;
+  const activeForm = parsed?.form ?? fallback.form;
+  const activeColor = parsed?.color ?? fallback.color;
+  const variant = mode === "flat" ? "flat" : "plush";
 
-  function selectBloub(avatar: string) {
+  function selectBloub(nextValue: string) {
     setNotice("");
-    choose.mutate(avatar);
+    onSelect(nextValue);
   }
 
   function selectForm(form: BloubFormId) {
-    const variant = mode === "flat" ? "flat" : "plush";
     selectBloub(`bloub:${variant}:${form}:${activeColor}`);
   }
 
   function selectColor(color: BloubColorId) {
-    const variant = mode === "flat" ? "flat" : "plush";
     selectBloub(`bloub:${variant}:${activeForm}:${color}`);
   }
 
@@ -114,7 +154,7 @@ export function BotAvatarSettings({
   }
 
   function picked(image: File | undefined) {
-    if (!image) return;
+    if (!image || !onUpload) return;
 
     if (!avatarTypes.has(image.type)) {
       setNotice("The avatar must be a PNG, JPEG, or WebP image.");
@@ -129,13 +169,19 @@ export function BotAvatarSettings({
     }
 
     setNotice("");
-    upload.mutate(image);
+    onUpload(image);
   }
 
-  const previewBot =
-    mode === "upload" ? bot : { ...bot, avatar: `bloub:${mode}:${activeForm}:${activeColor}` };
+  // For Bots, empty avatars always resolve to a built-in Bloub. For Projects, keep legacy/empty
+  // values visible until the user explicitly picks a Bloub silhouette or color.
+  const hasBloub = Boolean(parsed) || (alwaysBloub && value !== "upload");
+  const currentCanonical = hasBloub ? fallback.canonical : "";
 
-  const isBloubPreview = previewBot.avatar !== "upload";
+  const previewValue =
+    mode === "upload" ? value : hasBloub ? `bloub:${mode}:${activeForm}:${activeColor}` : value;
+
+  const isBloubPreview = parseBloubAvatar(previewValue) !== null;
+  const modeOptions = allowUpload ? allModeOptions : bloubModeOptions;
 
   if (!editing) {
     return (
@@ -143,17 +189,27 @@ export function BotAvatarSettings({
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
-            aria-label="Change avatar"
-            aria-description={avatarSummary(bot)}
+            aria-label={changeLabel}
+            aria-description={summary}
             aria-expanded={false}
             onClick={() => setEditing(true)}
-            data-testid="avatar-live-preview"
+            data-testid={previewTestId}
             className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-muted/50 p-1 outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <BotAvatar bot={bot} size={36} className="size-full rounded-lg" />
+            {renderPreview({
+              previewValue: value,
+              size: 36,
+              className: "size-full rounded-lg",
+              thinking: false,
+              follow: false,
+              expanded: false,
+            })}
           </button>
           <div className="min-w-0">
-            <span className="block text-sm font-medium text-foreground">Avatar</span>
+            <span className="block text-sm font-medium text-foreground">{label}</span>
+            {showSummary ? (
+              <span className="block truncate text-xs text-muted-foreground">{summary}</span>
+            ) : null}
           </div>
         </div>
         <Button
@@ -161,7 +217,8 @@ export function BotAvatarSettings({
           variant="outline"
           size="sm"
           aria-expanded={false}
-          aria-label="Edit avatar"
+          aria-label={editLabel}
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
           onClick={() => setEditing(true)}
         >
           Edit
@@ -175,20 +232,21 @@ export function BotAvatarSettings({
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3.5">
           <div
-            data-testid="avatar-live-preview"
+            data-testid={previewTestId}
             className="flex size-20 shrink-0 items-center justify-center rounded-2xl border border-border bg-muted/50 p-1.5"
           >
-            <BotAvatar
-              bot={previewBot}
-              size={68}
-              thinking={isBloubPreview && previewState === "thinking"}
-              follow={isBloubPreview && previewState === "idle"}
-              className="size-full rounded-xl"
-            />
+            {renderPreview({
+              previewValue,
+              size: 68,
+              className: "size-full rounded-xl",
+              thinking: isBloubPreview && previewState === "thinking",
+              follow: isBloubPreview && previewState === "idle",
+              expanded: true,
+            })}
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-sm font-medium text-foreground">Avatar</span>
-            <p className="mt-0.5 text-xs text-muted-foreground">Plush and Flat animate during runs.</p>
+            <span className="text-sm font-medium text-foreground">{label}</span>
+            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {isBloubPreview ? (
                 <SegmentedControl
@@ -198,18 +256,19 @@ export function BotAvatarSettings({
                   onChange={setPreviewState}
                 />
               ) : null}
-              {bot.avatar ? (
+              {value ? (
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   disabled={busy}
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
                   onClick={() => {
                     selectBloub("");
-                    setMode(resolveBloubAvatar({ id: bot.id, name: bot.name }).style);
+                    setMode(resolveBloubAvatar({ id: entityId, name: entityName }).style);
                   }}
                 >
-                  Use default
+                  {clearLabel}
                 </Button>
               ) : null}
             </div>
@@ -220,6 +279,8 @@ export function BotAvatarSettings({
           variant="ghost"
           size="sm"
           aria-expanded={true}
+          disabled={busy}
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
           onClick={() => setEditing(false)}
         >
           Done
@@ -228,7 +289,7 @@ export function BotAvatarSettings({
 
       <div className="mt-4">
         <SegmentedControl
-          label="Avatar style"
+          label={`${label} style`}
           options={modeOptions}
           value={mode}
           onChange={handleModeChange}
@@ -236,12 +297,12 @@ export function BotAvatarSettings({
       </div>
 
       {mode !== "upload" ? (
-        <div className="mt-3" aria-label={`${titleCase(mode)} avatar options`}>
+        <div className="mt-3" aria-label={`${titleCase(mode)} ${label.toLowerCase()} options`}>
           <BloubCustomizer
             variant={mode}
             selectedForm={activeForm}
             selectedColor={activeColor}
-            currentCanonical={bot.avatar === "upload" ? "" : resolved.canonical}
+            currentCanonical={currentCanonical}
             busy={busy}
             onSelectForm={selectForm}
             onSelectColor={selectColor}
@@ -249,7 +310,7 @@ export function BotAvatarSettings({
         </div>
       ) : null}
 
-      {mode === "upload" ? (
+      {allowUpload && mode === "upload" ? (
         <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3" aria-label="Upload avatar">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">PNG, JPEG, or WebP, at most 5 MB.</p>
@@ -258,6 +319,7 @@ export function BotAvatarSettings({
               variant="secondary"
               size="sm"
               disabled={busy}
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
               onClick={() => file.current?.click()}
             >
               Upload image
@@ -266,25 +328,83 @@ export function BotAvatarSettings({
         </div>
       ) : null}
 
-      <input
-        ref={file}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="sr-only"
-        aria-label="Upload an avatar image"
-        onChange={(event) => {
-          picked(event.target.files?.[0]);
-          event.target.value = "";
-        }}
-      />
+      {allowUpload ? (
+        <input
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          aria-label="Upload an avatar image"
+          onChange={(event) => {
+            picked(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+      ) : null}
 
       {notice ? <p className="mt-2 text-xs text-red">{notice}</p> : null}
       {error ? (
         <div className="mt-3">
-          <Failure title="Could not save avatar" error={error} />
+          <Failure title={errorTitle} error={error} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The avatar section of Bot settings: compact summary row by default, expanding into the picker on edit. */
+export function BotAvatarSettings({
+  bot,
+  defaultExpanded = false,
+}: {
+  bot: BotAvatarChoice;
+  defaultExpanded?: boolean;
+}) {
+  const botId = useBotId();
+
+  const choose = useMutation({
+    mutationFn: (avatar: string) => saveBot(botId, (saved) => ({ ...saved, avatar })),
+  });
+
+  const upload = useMutation({
+    mutationFn: async (image: File) => {
+      await putBotAvatarImage({ path: { botId }, body: { file: image }, throwOnError: true });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getBotQueryKey({ path: { botId } }) }),
+        queryClient.invalidateQueries({ queryKey: listBotsQueryKey() }),
+      ]);
+    },
+  });
+
+  return (
+    <BloubIdentityPicker
+      entityId={bot.id ?? ""}
+      entityName={bot.name}
+      value={bot.avatar ?? ""}
+      label="Avatar"
+      changeLabel="Change avatar"
+      editLabel="Edit avatar"
+      summary={avatarSummary(bot)}
+      description="Plush and Flat animate during runs."
+      clearLabel="Use default"
+      allowUpload
+      alwaysBloub
+      busy={choose.isPending || upload.isPending}
+      error={choose.error ?? upload.error}
+      errorTitle="Could not save avatar"
+      defaultExpanded={defaultExpanded}
+      onSelect={(avatar) => choose.mutate(avatar)}
+      onUpload={(image) => upload.mutate(image)}
+      renderPreview={({ previewValue, size, className, thinking, follow }) => (
+        <BotAvatar
+          bot={{ ...bot, avatar: previewValue }}
+          size={size}
+          thinking={thinking}
+          follow={follow}
+          className={className}
+        />
+      )}
+    />
   );
 }
 
@@ -348,7 +468,10 @@ function BloubCustomizer({
         >
           {bloubPalette.map((swatch) => {
             const canonical = `bloub:${variant}:${selectedForm}:${swatch.id}`;
-            const selected = currentCanonical === canonical || selectedColor === swatch.id;
+
+            // Only highlight a swatch when a canonical Bloub icon is currently saved.
+            const selected =
+              currentCanonical === canonical || (Boolean(currentCanonical) && selectedColor === swatch.id);
 
             return (
               <button
@@ -360,7 +483,7 @@ function BloubCustomizer({
                 disabled={busy}
                 onClick={() => onSelectColor(swatch.id)}
                 className={cn(
-                  "flex size-8 items-center justify-center rounded-full border outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                  "flex size-8 items-center justify-center rounded-full border outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 pointer-coarse:size-11",
                   selected ? "border-primary ring-2 ring-primary/40" : "border-border hover:border-input",
                 )}
               >

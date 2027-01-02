@@ -214,6 +214,12 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
     throwOnError: true,
   });
 
+  const { data: otherProject } = await createProject({
+    client,
+    body: { name: "Other project" },
+    throwOnError: true,
+  });
+
   const { data: setup } = await createChannel({
     client,
     body: { platform: "telegram", target: { type: "bot", id: bot.id } },
@@ -229,16 +235,49 @@ test("Project and Bot settings edit one channel", async ({ app, browser, screen 
 
   await app.open(`/b/coordinator/s/${project.mainSessionId}`);
   await screen.getByRole("link", "Project settings for Relay project").click();
-  await screen.getByRole("button", "Channels").click();
+  const settingsPath = "/projects/" + project.id + "/settings";
+  await expect(browser).toHaveURL(settingsPath);
+
+  // Foreign channel stays read-only with only Connect here (cannot transfer B -> C from Project A).
+  await expect(screen.getByText("Other channels", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("combobox", "Telegram · 459")).toHaveCount(0);
+  await expect(screen.getByRole("button", "Manage Telegram · 459")).toHaveCount(0);
+  await expect(screen.getByText(/Coordinator/)).toHaveCount(0);
+  const foreignRow = browser.locator("li").filter({ hasText: "Telegram · 459" });
+  await expect(foreignRow).toBeVisible();
+  await foreignRow.getByRole("button", { name: "Connect here", exact: true }).click();
 
   const picker = screen.getByRole("combobox", "Telegram · 459");
-
-  await picker.selectOption({ value: "project:" + project.id });
   await expect(picker).toHaveValue("project:" + project.id);
+  await expect(browser).toHaveURL(settingsPath);
   await app.screenshot("project-channels");
-  await screen.getByRole("link", "Manage Telegram · 459").click();
-  await expect(browser).toHaveURL("/channels/" + setup.id);
-  await expect(screen.getByRole("button", "Edit")).toBeVisible();
+
+  // Managing stays inside Project settings drawer without exposing Coordinator or global manager.
+  await screen.getByRole("button", "Manage Telegram · 459").click();
+  const drawer = screen.getByRole("dialog", "Telegram · 459");
+  await expect(drawer).toBeVisible();
+  await expect(browser).toHaveURL(settingsPath);
+  await expect(drawer.getByRole("button", "Edit")).toBeVisible();
+  await expect(drawer.getByText("Telegram bot manager")).toHaveCount(0);
+  await expect(drawer.getByText(/Coordinator/)).toHaveCount(0);
+  await drawer.getByRole("button", "Close", { exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(browser).toHaveURL(settingsPath);
+
+  // Creating a channel also opens the editor in place instead of leaving Project settings.
+  await screen.getByRole("button", "Add Telegram", { exact: true }).click();
+  await expect(screen.getByRole("button", "Connect bot")).toBeVisible();
+  await expect(browser).toHaveURL(settingsPath);
+  await screen.getByRole("button", "Close", { exact: true }).click();
+  await expect(browser).toHaveURL(settingsPath);
+
+  // Verify the other project sees the connected channel only under Other channels.
+  await app.open(`/projects/${otherProject.id}/settings`);
+  await expect(screen.getByRole("combobox", "Telegram · 459")).toHaveCount(0);
+  await expect(
+    browser.locator("li").filter({ hasText: "Telegram · 459" }).getByText("Relay project · Project Main"),
+  ).toBeVisible();
+
   await app.open(`/b/${bot.id}/bot`);
   await screen.getByRole("link", "Manage Telegram · 459").click();
 

@@ -373,7 +373,17 @@ test("phone project settings return through filtered resources and the project B
   await screen.getByRole("link", "Project settings for Snow").tap();
   const settings = "/projects/" + a.id + "/settings";
   await expect(browser).toHaveURL(settings);
+  const main = browser.locator("main");
+  await expect(main.getByRole("link", { name: "Board", exact: true })).toHaveCount(0);
+  await expect(main.getByRole("link", { name: "Automations", exact: true })).toHaveCount(0);
+  await expect(main.getByRole("link", { name: "Artifacts", exact: true })).toHaveCount(0);
+  await back();
+  await expect(browser).toHaveURL("/projects");
+
   const filter = screen.getByLabel("Filter by project");
+  const projectChat = "/b/coordinator/s/" + a.mainSessionId;
+  await screen.getByRole("link", "Snow", { exact: true }).tap();
+  await expect(browser).toHaveURL(projectChat);
 
   async function checkResource(label: string) {
     await screen.getByRole("link", label, { exact: true }).tap();
@@ -387,15 +397,12 @@ test("phone project settings return through filtered resources and the project B
     await browser.reload();
     await expect(filter).toHaveValue("");
     await back();
-    await expect(browser).toHaveURL(settings);
+    await expect(browser).toHaveURL(projectChat);
   }
 
   await checkResource("Automations");
   await checkResource("Artifacts");
 
-  await back();
-  await expect(browser).toHaveURL("/projects");
-  await screen.getByRole("link", "Snow", { exact: true }).tap();
   await screen.getByRole("button", { name: /^Board(?: |$)/ }).tap();
   const expand = screen.getByRole("link", "Expand Board to full page");
   await expand.tap();
