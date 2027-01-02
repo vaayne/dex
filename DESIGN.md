@@ -655,75 +655,56 @@ Web/native parity. See the scripts for the exact patterns.
   `0.85em` relative to its parent text. Use `tabular-nums` for counts,
   durations, and timestamps. The native shell uses its system font for its
   own chrome.
-- **Scale and density**: Density and window size are separate axes. Density
-  (`Pointer` or `Touch`) is selected by host and input — browsers and the
-  macOS embedded canvas are Pointer at every width; iOS, iPadOS, and Android
-  embedded canvases are Touch at every width — while Phone/Desktop
-  size tiers (§6) follow the available window width only (`< 640px` vs
-  `>= 640px`). Web CSS never branches on the operating system.
-  - Keep Desktop structured. Pointer hosts use `15px` reading prose, `14px`
+- **Scale and density**: Layout mode and input ergonomics are separate axes.
+  Layout mode (`desktop` or `mobile`) follows the available window width only
+  (`DESKTOP_MEDIA_QUERY = "(min-width: 64rem)"` / `1024px`, matching Tailwind
+  `lg:` / `max-lg:`). There is no third tablet/pad mode. Touch vs fine pointer
+  (`@media (pointer: coarse)`) affects only local sizing and ergonomics (44px
+  targets, 16px input zoom guard, `.dex-hit` expansion, hiding `<kbd>` hints),
+  not page structure, card chrome, or business UI. Web CSS never branches on
+  the operating system for business layout; macOS keeps only OS window
+  geometry insets (`titlebarHeight`, `trafficLightWidth`, 8pt drag strip).
+  - Keep `desktop` (`>= 1024px`) structured: `15px` reading prose, `14px`
     form/body controls, `13px` detail (`Sidebar`, `SessionRail`,
     `ProcessCard` / `Trace`, E11), `12px` caption, and `11px` micro.
-  - Touch hosts use the generated touch tier: a 34/700 title on tab roots,
-    17/600 row names, 17 body & prose, 15 detail, 13 uppercase section labels
-    (`tracking-wider`), 12 captions, and 11 micro. Use points in native
-    views and CSS pixels under `.dex-mobile`.
-    Keep inputs at 16 or larger and primary targets at least 44 × 44. Use a
-    52 minimum row height, 40 avatars and search fields, 12 field and avatar
-    radii, and 20 group radii.
-  - Web owns tab titles, navigation, and section headings.
+  - Coarse-pointer inputs use the generated touch size tier emitted under
+    `@media (pointer: coarse) { :root { ... } }` (and
+    `[data-density-preview="touch"]` strictly for dev `/design-preview`):
+    keep inputs at 16px or larger and primary targets at least 44 × 44.
+  - Web owns all tab titles, navigation, and section headings across every host.
 
 ## 6. Cross-platform shell parity
 
 The [native client contract](docs/dev/native-client.md#native-first-boundaries)
 sets the order of the shell and workspace changes.
 
-- **Unified responsive shell:** Web and native use two width tiers based on
-  window width only (never height or a separate tablet tier):
-  - **Phone** (below `640px` / `40rem`): Only iOS and Android phones with DexPhoneChats/1 open native Bots at `/bots`. Show Bots, Projects, and Board in that order. Place Settings at the top left and the current create action at the top right. Keep macOS and tablet navigation unchanged at every width. Keep Chat and all details in the same WebView. Hide tabs for details, overlays, and the keyboard. Keep the list search and scroll position on Back. Web uses the shared sidebar drawer below 1024px.
-    On older native phone hosts the `/bots` home screen acts as a full-screen mirror of the
-    desktop sidebar: top-left global **Settings** (with provider-error dot),
-    screen-centered **Dex** title, and top-right global **Search**; below it,
-    the four shared Workspace shortcuts (**Board** with attention badge,
-    **Artifacts**, **Automations** with failure dot, **Integrations**) in one
-    equal-width row (wrapping to `2×2` on narrow screens or large text); below
-    that, a **Bots** section with `+` (`New bot`) and a compact centered
-    single-column list (40px avatar left-aligned beside the Bot name, real
-    status/unread indicators on the right only when active, no heavy cards,
-    chevrons, or per-row gears, max-width capped on wider phones so short names
-    stay balanced). Direct destinations return to `/bots`, while deeper routes
-    keep step-by-step Back.
-  - **Desktop (including tablets)** (`640px` and above): Touch and mouse share
-    the same desktop layout at the same width, with one two-state left sidebar
-    (full open or completely hidden at `0px`; no `52px` icon rail). On Web and macOS,
-    `>= 1024px` docks the resizable sidebar (`180–380px`, default `260px`) and
-    `640–1023px` opens the exact same sidebar content in a left overlay drawer
-    via the header `Show sidebar` button or `⌘B`. On native (`DexNativeNav/1`),
-    older Mac hosts, iPadOS, and Android tablets share the native sidebar (`260pt`
-    default, clamped on narrow windows, `0pt` when collapsed) and reopen it
-    from Web's `Show sidebar` header button or `⌘B`. On macOS, NSGo owns window
-    controls, menus, and window material.
-- **Mobile / iPhone:** Show `< Bots` back on native phone Chat. Web shows `Show sidebar`. The
-  three-part Chat header keeps the navigation/back control on the left, a
-  single-line non-interactive title in the middle (`Bot avatar + Bot name` on
-  Main chat, or `Bot avatar + current Session title` on non-Main sessions, with
-  no stacked Bot subtitle, `Child session` label, status badge, or secondary
-  Task context bar / Timeline link), and the shared Remote desktop and
-  Board controls on the right. Phone `/bots` rows stay free of per-row settings gear buttons (desktop
-  `/bots` keeps its settings gear). On older native phone hosts, the
-  `/bots` home screen omits any bottom tab bar: global `Settings` (with
-  provider-error dot) sits top-left, `Dex` is centered across the screen, and
-  global `Search` (matching Bot names, models, providers, and workspace pages)
-  sits top-right. Below the header sit the four shared Workspace entries
-  (`Board`, `Artifacts`, `Automations`, `Integrations`) in one equal-width row
-  (wrapping `2×2` on narrow screens or large text) and the `Bots` section with
-  `+` (`New bot`) and a centered single-column Bot list (40px avatar beside
-  left-aligned name, trailing status only when active/unread, no permanent
-  inline filter box or per-row gears). On phones, show CLI
-  usage in Providers. Keep the Settings index and Bots list free of separate
-  Quota rows.
-  Mobile headers use 56px
-  (`h-14`). Narrow Web headers use a 44px sidebar control.
+- **Unified two-layout shell:** Web, PWA, macOS, iOS/iPadOS, and Android all
+  render the exact same React pages, components, routes, state, permissions,
+  and interaction logic inside `apps/web`. Only two layout modes exist based on
+  available window width (`DESKTOP_MEDIA_QUERY = "(min-width: 64rem)"`):
+  - **Mobile** (`< 1024px` / `< 64rem`): Full-bleed single pane with the
+    unified left navigation drawer (`Show sidebar` / `⌘B`), `56px` (`h-14`)
+    title bar, unified 3-tier Back button (`overlay → returnTo/history.back →
+    parentRoute`), right Board drawer (`PanelRight` / `⌘⌥B`), and full-screen
+    Remote Desktop viewer with chat peek sheet. No bottom tab bar, no native
+    business sidebar, and no `/settings` index page.
+  - **Desktop** (`>= 1024px` / `>= 64rem`): Same left sidebar docked and
+    resizable (`180–380px`, default `260px`) or fully collapsed (`0px`; no icon
+    rail), floating rounded main pane, inline Board rail when the stage beside
+    the left sidebar is at least `840px` (`sessionRailMinPaneWidth`, a capacity
+    guard inside `desktop`), and split-column Remote Desktop viewer. On macOS,
+    NSGo owns only OS window controls, menus, drag strips, and window material.
+- **Navigation and directories:** Clicking **Projects** or **Bots** headers in
+  the shared sidebar opens `/projects` or `/bots`. `/bots` carries Main message
+  previews, recent-activity sort, preview search, unread indicators, and
+  visibility-driven Main mark-seen (`isBotMain`). All global `/settings/*`
+  pages share `SettingsSwitcher` and carry `returnTo` when entered from
+  outside `/settings`. Global search (`⌘K`) lists Board, Projects, Bots,
+  Automations, Integrations, and Settings uniformly across all hosts.
+- **OS geometry decoupling:** On macOS native (`data-macos-titlebar="true"`),
+  `titlebarHeight`, `trafficLightWidth`, the 8pt drag strip, drawer top
+  clearance, and fullscreen Remote Desktop toolbar clearance stay active at
+  `760–1023px` independently of the `64rem` layout breakpoint.
 - **Desktop / macOS / Tablets (`>= 640px`):** The left sidebar has only two
   states: full open or completely hidden (`0px`, no `52px` icon rail). In
   windowed macOS, NSGo configures a 52 pt hidden title bar (traffic lights

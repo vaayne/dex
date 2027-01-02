@@ -24,13 +24,18 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   root. Keep it mounted across routes, window sizes, and rotation.
   Switching workspaces, forgetting a workspace, or returning to sign-in
   removes the WebView.
-- **Workspace UI:** Web owns routes, the Board list,
-  and all details. macOS uses the same React sidebar and Board rail as desktop Web.
-  The Mac host sends `DexShell/2` without `DexNativeNav/1`. It keeps the native
-  attention feed for badges and notifications. It reads a Bot name only when a
-  new question needs it. Tablets and older hosts can negotiate native navigation. See the [thin shell contract](web.md#thin-native-shell-contract).
-- **Phone navigation:** Only iOS and Android phone hosts advertise `DexPhoneChats/1` with `DexNativeNav/1`. Web confirms `phoneChats` at ready. Below 640 points, NSGo owns Bots (`/bots`) and requests main previews while the list is mounted. Previews skip withdrawn inputs. A reply newer than the session read time is unread. The visible phone Main chat marks replies as seen without changing Board status. Web reports the current tab roots in `routeState`. Show Bots, Projects, and Board in that order. Use the top left gear for global Settings, which links to Integrations, Artifacts, Automations, and the workspace switcher. The top right plus creates a Bot, Project, or Task. Projects uses the Web list and opens `/b/coordinator/s/$sessionId` with `Project.mainSessionId`. The Projects list stays mounted across rotation. Only an entry opened or created from that list carries its Coordinator session ID in history state. Back restores the list even in landscape. The Board tab sends the `board` command to restore the last Board route in this workspace. Explicit links and keyboard shortcuts keep their own destinations. Board remembers the Completed disclosure and scroll offset for each project, Bot and search filter. Without a manual choice, Completed expands when there is no active work. Artifacts keeps its entry route because a Bot filter can change. Both Back controls close the version picker and detail before they leave the list. Mac and tablet windows keep their existing navigation at all widths. A detail, overlay or keyboard hides the tabs. The list stays mounted under the workspace scope. Without this handshake, Web keeps its home screen.
-- **Bots data:** Mobile hosts request `mainPreviews=true` on Board attention refresh. One query compares the latest Main user input and settled user reply per Bot. Each preview contains at most 160 characters and its timestamp. Older servers can omit the field. The Bots list shows Unread only when the Main preview has `unread: true`.
+- **Workspace UI:** Web owns routes, sidebar/drawer navigation, the Bots directory
+  (including Main message previews and visibility-driven mark-seen), the Board
+  list, Settings, and all details across every platform (Web, PWA, macOS,
+  iOS/iPadOS, and Android). Native business navigation (`DexNativeNav/1`,
+  `DexPhoneChats/1`, native sidebar, and native bottom tab bar) has been
+  removed. All hosts send `DexShell/2` and render the exact same React UI with
+  only `desktop` (`>= 64rem`) and `mobile` (`< 64rem`) layouts.
+- **Bots data:** The shared `/bots` directory requests `mainPreviews=true` on
+  Board attention refresh. One query compares the latest Main user input and
+  settled user reply per Bot (up to 160 characters plus timestamp and `unread`).
+  Only Bot Main (`isBotMain = main || confirmedSession?.main === true`) uses
+  visibility-driven mark-seen; Project Main keeps ordinary Session semantics.
 - **OS services:** Native owns the connection screen, secure credentials,
   the workspace switcher, file pickers, the separate HTML preview, notices,
   the status widget, Live Activities, and macOS Quick Ask.
@@ -99,14 +104,15 @@ not UI state. Quick Ask and the native store use the same workspace client.
   `dex-native-command` for Settings, New Session, Board, Search, Sessions,
   and Toggle Sidebar. The close button hides the window. Use the Dock,
   tray **Show Dex**, or `Control+Option+Cmd+D` to restore it.
-- **Startup on iOS and Android:** With `DexPhoneChats/1` below 640 points, open Bots. Otherwise Web restores the last route for the
-  workspace. On first launch, Web opens Bots below 40 rem and Main at
-  larger widths. A queued system link or share can select another route.
+- **Startup on native hosts:** Web restores `dex.last-route` when present and
+  same-origin, otherwise redirects `/` to `/b/default`. A queued system link or
+  share can select another route.
 - **Back:** The native workspace switcher and HTML preview take Back first.
-  Web reports `canGoBack` when an overlay is open or the route has a parent.
-  Native sends `dex-native-back` only when Web can handle it. Web closes the
-  top overlay first or opens the parent route. Android can leave Dex at a
-  root page. On iOS, swipe from the leading edge for the same action.
+  Web reports `canGoBack` when an overlay is open or when the unified 3-tier
+  Back contract has a target (`overlay → state.returnTo / WorkContext.drawerReturn →
+  parentRoute`). Root pages including `/settings/*` siblings return `undefined`
+  when opened directly with no `returnTo`. Android can leave Dex at a root page.
+  On iOS, swipe from the leading edge for the same action.
 - **Appearance:** Web sends the saved System, Light, or Dark choice with
   `appearance`. Native applies it and sends `dex-native-appearance` to Web.
   The native container and WebView use the Atelier background color before

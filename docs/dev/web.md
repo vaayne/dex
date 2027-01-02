@@ -24,18 +24,32 @@ and history.
 
 ## Workspace navigation
 
-Browsers and installed windows use one sidebar at all widths. At 1024 px
-and above, the resizable sidebar docks on the left. Below 1024 px it starts
-closed. Use **Show sidebar** or `⌘B` to open the same navigation in a drawer.
-Select a destination or press Escape to close it. The drawer includes
-Workspace links, Projects, Bots, search, and Settings. Use search to open
-the Bots directory. Its filter and per-row settings work at every width.
-Settings opens General. The page links wrap when space is limited.
+All platforms (Web, PWA, macOS, iOS/iPadOS, and Android) share one sidebar at
+every width with exactly two layout modes (`DESKTOP_MEDIA_QUERY = "(min-width: 64rem)"`
+in `apps/web/src/lib/layout.ts`):
 
-Below 40 rem, use compact headers and sheets. Keep page actions in the
-title bar. Browser windows do not show native tabs or a Back link to Bots.
-See the [native contract](native-client.md) for tab navigation and the
-fallback for older hosts.
+- **`desktop` (`>= 1024px`):** Resizable left sidebar docked open (`180–380px`,
+  default `260px`) or collapsed (`0px`), floating main pane, inline right Board
+  rail when stage width beside the left sidebar is at least `840px`
+  (`sessionRailMinPaneWidth`), and split Remote Desktop viewer.
+- **`mobile` (`< 1024px`):** Full-bleed single pane with the same sidebar in a
+  left drawer (`Show sidebar` / `⌘B`), `56px` (`h-14`) header, unified 3-tier
+  Back button, right Board drawer, and full-screen Remote Desktop viewer with
+  chat peek sheet.
+
+No third tablet/pad layout, native business sidebar, bottom tab bar, or
+`/settings` index page exists. Clicking **Projects** or **Bots** headers opens
+`/projects` or `/bots` (with Main message previews, activity sort, preview
+search, unread indicators, and visibility-driven Main mark-seen). Global
+`/settings` always redirects to `/settings/general` while preserving
+`state.returnTo`. `BotCreateDialog` and `CreateProjectDialog` mount in `Shell`,
+and `SessionCreation` mounts in `BotLayout`, so drafts and `requestId` survive
+`1023 ↔ 1024` crossings.
+
+Local touch sizing (44px targets, 16px input zoom guard, `.dex-hit`, hiding
+`<kbd>` hints) follows `@media (pointer: coarse)`. macOS window geometry insets
+(`titlebarHeight`, `trafficLightWidth`, 8pt drag strip, fullscreen Remote
+Desktop toolbar clearance) apply independently of the `64rem` layout breakpoint.
 
 ### Install the Web app
 
@@ -76,12 +90,14 @@ filter, search, `QuickAddTask`, **Needs you**, **In progress**, **Waiting**,
 **Up Next**, **Updates**, and collapsed **Completed**. Opening `/sessions`
 redirects to `/board` with its Bot and query filters.
 
-Below 640 px in a browser or installed Web app, use **New task** or `N` to
-open the task form with the selected Project and Bot. Press Enter in the
-title field to create the Task. Each status button moves focus to its
-section. **Queue** goes to **Waiting** first, or **Up Next** if no Task is
-waiting. **Completed** expands the section, including cancelled Tasks.
-Empty sections and counts that are not ready have disabled buttons.
+Board remembers the Completed disclosure, Projects search, and scroll offset in
+`WorkContext` across both `desktop` and `mobile` layouts. On `mobile`, use
+**New task** or `N` to open the stably mounted `QuickAddTask` dialog (its
+trigger button portals into the title bar while the dialog stays mounted across
+`1023 ↔ 1024` crossings). Each KPI button moves focus to its section; **Queue**
+goes to **Waiting** first, or **Up Next** if none is waiting. **Completed**
+expands the section, including cancelled Tasks. Empty sections and counts that
+are not ready have disabled buttons.
 
 Task details (`/board/$taskKey`) use a spacious 7:3 desktop layout (`≥ 64rem`):
 structured **Result**, **Goal**, and **Acceptance criteria** sit above a
@@ -90,20 +106,14 @@ and **Links** stay pinned on the right (and appear above the Timeline on narrow
 screens). Session links open `/b/$botId/s/$sessionId`, which shows a persistent
 Task context bar with status and an `Open Task Timeline` link.
 
-The Chat rail docks at 1024 px and above (touch and mouse alike) when at least
-840 px of space is available beside the left sidebar. Its default width is 320 px. Users
-can set a width from 280 to 480 px. The layout reserves 512 px for Chat.
-The PanelRight icon and ⌘⌥B toggle the same Board rail at every width.
-Narrow screens use a right drawer. On macOS and pointer Web at any
-width, omit the Chat Bot filter. Ignore the saved Board Bot for Chat results,
-attention, and shortcuts even when the rail is closed. Keep the saved choice
-when updating search, pins, or child expansion. Touch tablets and phones
-keep the filter. Chat titles are static at all widths (phone Bot name and avatar are
-non-interactive display; Bot settings live in `More` → `Settings`; desktop
-child sessions keep the Main chat link).
-The global count comes from Board. The Chat rail or drawer owns the Board
-indicator when available. The left navigation shows the count when the desktop
-rail is closed. On phones the Board tab shows it on the other root pages.
+The Chat rail docks at `1024px` and above (`desktop`) when at least `840px` of
+space is available beside the left sidebar (`sessionRailMinPaneWidth`). Its
+default width is `320px` (`280–480px`, reserving `512px` for Chat). The
+`PanelRight` icon and `⌘⌥B` toggle the same Board rail or drawer at every
+width. Both `desktop` and `mobile` show the compact Bot filter row below the
+rail title bar so resizing never changes query scope or overflows at `280px`
+width. The left navigation shows the Board attention count whenever the right
+rail is not docked.
 
 The server returns the Chat rail list from `GET /api/work/sessions`. A Task
 shares a row with its delivery Session, related Automation results, and
@@ -138,8 +148,13 @@ This page edits the Project details, icon, default location, and instructions,
 and manages its Channels in place without navigating away. Links from Workspace
 navigation or a confirmed Project Session set the project filter in the resource
 URL. Choosing All removes the filter. Global entries start without a Project.
-Back returns to the source entry. Direct Project settings links return to Projects
-on phone hosts that support it and to Project Main elsewhere.
+Back follows the unified 3-tier contract (`src/lib/route-parent.ts`): close top
+overlay, else restore explicit `state.returnTo` / `WorkContext.drawerReturn`
+(via `router.history.canGoBack() ? router.history.back() : router.navigate({ href })`),
+else fall back to `parentRoute(pathname, search)`. Root pages including
+`/settings/*` siblings return `undefined` when opened directly with no source;
+entering `/settings` or `/settings/providers` from outside `/settings` attaches
+`settingsReturnState(pathname, href)`.
 On Bot sub-pages the header shows a breadcrumb instead of the
 Chat title trigger or rail toggle and omits chat-only actions.
 
