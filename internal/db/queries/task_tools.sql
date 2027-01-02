@@ -27,8 +27,8 @@ SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
       WHEN p.status = 'pending' THEN 'cancelled' WHEN p.status = 'done' THEN 'completed'
       WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
     FROM submissions p WHERE p.session_id = c.id AND (c.parent_id IS NULL OR p.source = 'parent') ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
-FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = c.bot_id
-WHERE s.task_id = @task_id
+FROM task_sessions s JOIN tasks t ON t.id = s.task_id JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = c.bot_id
+WHERE s.task_id = @task_id AND c.project_id IS t.project_id
 ORDER BY s.linked_at, c.id;
 
 -- name: LinkTaskSession :execrows

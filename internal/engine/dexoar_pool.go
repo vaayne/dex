@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
@@ -692,23 +691,11 @@ func (a *Bots) dexOARPoolIdentity(ctx context.Context, ref Ref) (ownerRef Ref, r
 	if ref.ID == 0 {
 		return ref, "", "", nil
 	}
-	owner, err := a.owner(ctx, durable.ConversationID(ref.ID))
+	id, err := a.resolveProfileIdentity(ctx, ref)
 	if err != nil {
 		return Ref{}, "", "", err
 	}
-	ownerRef = Ref{BotID: owner, ID: ref.ID}
-	runtimeKey, err = a.executionKey(ctx, ownerRef)
-	if err != nil {
-		return Ref{}, "", "", err
-	}
-	profileBotID = owner
-	if a.config.RuntimeStorage != nil {
-		profileBotID, err = a.config.RuntimeStorage(ctx, runtimeKey)
-		if err != nil {
-			return Ref{}, "", "", err
-		}
-	}
-	return ownerRef, runtimeKey, profileBotID, nil
+	return id.ownerRef, id.runtimeKey, id.profile, nil
 }
 
 func (a *Bots) dexOARBridgeToken(ctx context.Context, ref Ref, command, url string) string {

@@ -175,14 +175,7 @@ func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.Ta
 		return conv, source, err
 	}
 	if !hasFile {
-		if conv.ProjectID.Valid {
-			if _, err = projectContext(ctx, q, conv); err == nil {
-				err = checkLiveToolInput(ctx, q, conv, source)
-			}
-		} else {
-			err = CheckToolWrite(ctx, q, conv, source)
-		}
-		if err != nil {
+		if err := CheckWorkWrite(ctx, q, conv, source); err != nil {
 			return conv, source, err
 		}
 	}

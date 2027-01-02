@@ -173,4 +173,31 @@ func TestSessionSummaryQueriesUseCoveringIndexesAndPreserveResults(t *testing.T)
 			}
 		}
 	}
+
+	// Verify ListSessionAttributionTasks drives from materialized target using indexes (no full scans).
+	rawAttrSQL, err := os.ReadFile(filepath.Join("queries", "session_attribution.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, attrRest, ok := strings.Cut(string(rawAttrSQL), "-- name: ListSessionAttributionTasks ")
+	if !ok {
+		t.Fatal("ListSessionAttributionTasks not found")
+	}
+	_, attrBody, _ := strings.Cut(attrRest, "\n")
+	attrQuery, _, _ := strings.Cut(attrBody, ";")
+	attrPlan := readPlan(strings.TrimSpace(attrQuery), sql.Named("ids", "[1,2,3]"))
+	for _, want := range []string{
+		"MATERIALIZE target",
+		"USING INDEX live_task_responsible_session",
+		"USING INDEX task_sessions_session",
+	} {
+		if !strings.Contains(attrPlan, want) {
+			t.Errorf("ListSessionAttributionTasks plan missing %q:\n%s", want, attrPlan)
+		}
+	}
+	for _, forbid := range []string{"SCAN t\n", "SCAN ts\n", "SCAN s\n"} {
+		if strings.Contains(attrPlan, forbid) {
+			t.Errorf("ListSessionAttributionTasks plan unexpectedly scans table %q:\n%s", strings.TrimSpace(forbid), attrPlan)
+		}
+	}
 }

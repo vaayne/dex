@@ -34,21 +34,17 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 	var active durable.ContextView
 	physical := ref.BotID
 	if ref.ID != 0 {
-		key, err := a.executionKey(ctx, ref)
+		id, err := a.resolveBusinessIdentity(ctx, ref)
 		if err != nil {
 			return out, err
 		}
-
-		if a.config.RuntimeStorage != nil {
-			physical, err = a.config.RuntimeStorage(ctx, key)
-			if err != nil {
-				return out, err
-			}
-		}
-		if err := a.begin(ref.BotID); err != nil {
+		ref = id.ownerRef
+		physical = id.profile
+		cacheRef := Ref{BotID: id.runtimeKey, ID: ref.ID}
+		if err := a.begin(id.runtimeKey); err != nil {
 			return out, err
 		}
-		defer a.end(ref.BotID)
+		defer a.end(id.runtimeKey)
 		conversation, err := a.conversation(ctx, ref)
 		if err != nil {
 			return out, err
@@ -57,7 +53,7 @@ func (a *Bots) SessionContext(ctx context.Context, ref Ref, opts Options, report
 		if err != nil {
 			return out, err
 		}
-		if err := a.readSessionUsage(ctx, ref, conversation, active, &out); err != nil {
+		if err := a.readSessionUsage(ctx, cacheRef, conversation, active, &out); err != nil {
 			return out, err
 		}
 	}

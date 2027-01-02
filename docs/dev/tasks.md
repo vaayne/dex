@@ -5,7 +5,8 @@ A Task defines an outcome and has a stable key such as `T-42`. The
 Session does the work and can serve multiple delivery generations.
 The **Task Owner** is the Project Main or, outside a Project, the initial
 Executor’s Main. This guide calls that Session **Main**. The creator has no
-special authority.
+special authority. See [Identity](identity.md) for the Task ownership,
+acceptance subject, and Session attribution rules.
 Reassignment changes only the Executor. For older Tasks outside Projects,
 Dex keeps the Main of the Bot assigned at upgrade. It does not infer a
 previous Owner from history. Dex rejects conversion of either Bot when

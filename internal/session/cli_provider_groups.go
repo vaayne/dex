@@ -24,7 +24,7 @@ type cliProviderGroup struct {
 
 // Only probe quotas before admission when a disconnect can change the decision.
 // If no member can ever serve this input, let normal selection report the error.
-func (s *Service) checkCLIProviders(ctx context.Context, botID string, options engine.Options, createdAt int64) error {
+func (s *Service) checkCLIProviders(ctx context.Context, ref engine.Ref, options engine.Options, createdAt int64) error {
 	target := engine.CLITarget{Model: options.Model, RunnerID: options.RunnerID, CliRunnerID: options.CLIRunnerID, ThinkingLevel: options.ThinkingLevel}
 	_, group, err := s.cliSelection(ctx, target)
 	if errors.Is(err, errCLINotRun) {
@@ -34,19 +34,19 @@ func (s *Service) checkCLIProviders(ctx context.Context, botID string, options e
 		return err
 	}
 	if group == nil {
-		if s.engine.RunnerOffline(ctx, botID, options.CLIRunnerID) {
+		if s.engine.RunnerOffline(ctx, ref, options.CLIRunnerID) {
 			return outbound.ErrOffline
 		}
 		return nil
 	}
 	if !slices.ContainsFunc(group.providers, func(p sqlc.Provider) bool {
-		return s.engine.RunnerOffline(ctx, botID, cliRunnerID(p))
+		return s.engine.RunnerOffline(ctx, ref, cliRunnerID(p))
 	}) {
 		return nil
 	}
 	var waiting bool
 	for _, member := range group.providers {
-		reason, offline := s.cliMemberStatus(ctx, botID, member, group.ProviderGroup, target, createdAt)
+		reason, offline := s.cliMemberStatus(ctx, ref, member, group.ProviderGroup, target, createdAt)
 		if !offline && reason == "" {
 			return nil
 		}
@@ -127,7 +127,7 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		if s.engine.Catalog.Models.GetModel(selected.ID, target.Model.ModelID) == nil {
 			return "", cliNotRun, false
 		}
-		pin, err := s.engine.PinCLITurn(ctx, cliRunnerID(selected), request.Ref.BotID, turn.session.ID, target)
+		pin, err := s.engine.PinCLITurn(ctx, cliRunnerID(selected), request.Ref, turn.session.ID, target)
 		if err != nil {
 			return "", err.Error(), runnerSetupOffline(err)
 		}
@@ -151,7 +151,7 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 			continue
 		}
 		seen[id] = true
-		reason, waiting := s.cliMemberStatus(ctx, request.Ref.BotID, member, group.ProviderGroup, target, turn.source.CreatedAt)
+		reason, waiting := s.cliMemberStatus(ctx, request.Ref, member, group.ProviderGroup, target, turn.source.CreatedAt)
 		if waiting {
 			disconnected = true
 			continue
@@ -165,7 +165,7 @@ func (s *Service) promptCLITurn(ctx context.Context, request engine.CLIRequest, 
 		candidate.Model.Provider = id
 		candidate.CliRunnerID = cliRunnerID(member)
 		request.Target = &candidate
-		pin, err := s.engine.PinCLITurn(ctx, candidate.CliRunnerID, request.Ref.BotID, turn.session.ID, candidate)
+		pin, err := s.engine.PinCLITurn(ctx, candidate.CliRunnerID, request.Ref, turn.session.ID, candidate)
 		if err != nil {
 			disconnected = disconnected || runnerSetupOffline(err)
 			reasons = append(reasons, id+": "+err.Error())
@@ -224,7 +224,7 @@ func (s *Service) cliBindingProvider(ctx context.Context, selected sqlc.Provider
 
 // An offline member can justify waiting only if its known configuration
 // supports this turn. A cold Runner can still have no discovery result.
-func (s *Service) cliMemberStatus(ctx context.Context, botID string, p sqlc.Provider, group db.ProviderGroup, target engine.CLITarget, createdAt int64) (reason string, offline bool) {
+func (s *Service) cliMemberStatus(ctx context.Context, ref engine.Ref, p sqlc.Provider, group db.ProviderGroup, target engine.CLITarget, createdAt int64) (reason string, offline bool) {
 	catalog := s.engine.Catalog
 	if p.Api != "oar" || p.Args != group.Runtime || !catalog.IsCLI(p.ID) {
 		return "provider does not use the group runtime", false
@@ -240,7 +240,7 @@ func (s *Service) cliMemberStatus(ctx context.Context, botID string, p sqlc.Prov
 			return "could not check Runner pairing", false
 		}
 	}
-	offline = s.engine.RunnerOffline(ctx, botID, machine)
+	offline = s.engine.RunnerOffline(ctx, ref, machine)
 	if offline {
 		if catalog.AwaitingRunnerDiscovery(p.ID) {
 			return "", true

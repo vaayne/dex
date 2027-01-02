@@ -9,7 +9,6 @@ import (
 	"github.com/vaayne/dex/internal/change"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/runner"
-	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // Status states that the sidebar and the Board show. A Session in no state is idle.
@@ -155,30 +154,44 @@ func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	open := make(map[int64]sqlc.ListBoardQuestionsRow, len(questions))
+	open := make(map[int64]sqlc.Question, len(questions))
 	for _, q := range questions {
-		open[q.Question.SessionID] = q
+		open[q.SessionID] = q
 	}
 	out := make([]Session, 0, len(rows))
+	ids := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		if isolatedEventSession(r.ChannelKey) || r.ChannelKey != MainKey && r.AutomationID != "" && r.HasOwnerMessage == 0 {
 			continue
 		}
-		c := Session{ID: r.ID, BotID: r.BotID, ChannelKey: r.ChannelKey, Title: r.Title, ParentID: r.ParentID.Int64,
+		c := Session{ID: r.ID, BotID: r.BotID, ProjectID: r.ProjectID.String, ChannelKey: r.ChannelKey, Title: r.Title, ParentID: r.ParentID.Int64,
 			ExecutionID: r.ExecutionID.Int64, SeenAt: r.SeenAt, UpdatedAt: r.UpdatedAt, Busy: r.Busy != 0, RunningSince: r.RunningSince,
 			RunnerID: r.RunnerID, ProjectRunnerID: r.ProjectRunnerID, AutomationID: r.AutomationID, HasOwnerMessage: r.HasOwnerMessage != 0}
 		c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
-		if row, ok := open[c.ID]; ok && row.Question.BotID == c.BotID {
-			q, err := questionOf(row.Question)
+		if row, ok := open[c.ID]; ok && row.BotID == c.BotID {
+			q, err := questionOf(row)
 			if err != nil {
 				return nil, err
 			}
 			c.Question = &q
-			if row.TaskNumber.Valid {
-				c.TaskKey, c.TaskTitle = tasksvc.FormatKey(row.TaskNumber.Int64), row.TaskTitle.String
-			}
 		}
 		out = append(out, c)
+		ids = append(ids, r.ID)
+	}
+	attrs, err := s.ResolveAttributions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		attr, ok := attrs[out[i].ID]
+		if !ok {
+			continue
+		}
+		out[i].Attribution = attr
+		out[i].ParentID = attr.EffectiveParentID
+		if out[i].Question != nil && attr.ActiveDelivery && !attr.Conflict {
+			out[i].TaskKey, out[i].TaskTitle = attr.TaskKey, attr.TaskTitle
+		}
 	}
 	return out, nil
 }

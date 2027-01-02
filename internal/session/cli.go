@@ -322,8 +322,8 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 		}
 	}
 	if !dispatched && failure != "" && !offline && !resumeBusy {
-		offline = s.engine.RunnerOffline(ctx, request.Ref.BotID, turn.pin.RunnerID) ||
-			s.engine.RunnerOffline(ctx, request.Ref.BotID, request.Target.RunnerID)
+		offline = s.engine.RunnerOffline(ctx, request.Ref, turn.pin.RunnerID) ||
+			s.engine.RunnerOffline(ctx, request.Ref, request.Target.RunnerID)
 	}
 	return answer, failure, rejected, offline
 }

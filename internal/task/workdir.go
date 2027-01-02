@@ -121,6 +121,9 @@ func (l *Ledger) SetWorkdir(ctx context.Context, actor Actor, source string, t s
 		if err != nil {
 			return t, err
 		}
+		if conv.ProjectID != t.ProjectID || conv.BotID != t.AssigneeBotID {
+			return t, ErrConflict
+		}
 		ids, err := json.Marshal(exclude)
 		if err != nil {
 			return t, err

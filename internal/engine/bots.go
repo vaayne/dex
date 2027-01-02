@@ -1126,7 +1126,11 @@ func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.
 	if options.CLI {
 		return botChange(options)
 	}
-	files := a.files(ref.BotID, nil)
+	profile, err := a.resolveStorage(ctx, ref.BotID)
+	if err != nil {
+		return botChange(options)
+	}
+	files := a.files(profile, nil)
 	if envs := a.environments(ref.BotID); envs != nil {
 		// An unavailable environment has no workdir AGENTS.md to read; its tools fail at the call.
 		s, err := envs.session(ctx, ref.ID)
@@ -1972,24 +1976,42 @@ func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
 	return files
 }
 
+// toolWorkspaceIdentity resolves a tool call's profile Ref to the authoritative
+// runtime key and physical profile. A legacy caller without a conversation keeps
+// its BotID as both keys.
+func (a *Bots) toolWorkspaceIdentity(ctx context.Context, caller TaskContext) (conversationIdentity, error) {
+	if caller.ConversationID <= 0 {
+		profile, err := a.resolveStorage(ctx, caller.BotID)
+		if err != nil {
+			return conversationIdentity{}, err
+		}
+		return conversationIdentity{ownerRef: Ref{BotID: caller.BotID}, runtimeKey: caller.BotID, profile: profile}, nil
+	}
+	return a.resolveProfileIdentity(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})
+}
+
 // withToolWorkspace runs with the Runner and working directory of a tool call: the Bot Workspace,
 // or the working directory of the CLI grant, which the CLI selects independently of the Session.
-func (a *Bots) withToolWorkspace(ctx context.Context, caller TaskContext, run func(h runner.Handle, dir string) error) error {
-	if workdir, ok := CLIWorkdirForTool(ctx); ok {
-		return a.withRunner(ctx, caller.BotID, workdir.RunnerID, func(h runner.Handle) error { return run(h, workdir.Cwd) })
-	}
-	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})
+func (a *Bots) withToolWorkspace(ctx context.Context, caller TaskContext, run func(h runner.Handle, dir, profile string) error) error {
+	id, err := a.toolWorkspaceIdentity(ctx, caller)
 	if err != nil {
 		return err
 	}
-	return a.withRunner(ctx, caller.BotID, runnerID, func(h runner.Handle) error { return run(h, h.Workspace()) })
+	if workdir, ok := CLIWorkdirForTool(ctx); ok {
+		return a.withRunner(ctx, id.runtimeKey, workdir.RunnerID, func(h runner.Handle) error { return run(h, workdir.Cwd, id.profile) })
+	}
+	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: id.profile, ID: caller.ConversationID})
+	if err != nil {
+		return err
+	}
+	return a.withRunner(ctx, id.runtimeKey, runnerID, func(h runner.Handle) error { return run(h, h.Workspace(), id.profile) })
 }
 
 // ReadWorkspaceFile reads up to maxBytes of a regular non-symlink file of the working directory of
 // the calling session, in its execution environment.
 func (a *Bots) ReadWorkspaceFile(ctx context.Context, caller TaskContext, relPath string, maxBytes int64) ([]byte, error) {
 	var data []byte
-	err := a.withToolWorkspace(ctx, caller, func(h runner.Handle, dir string) error {
+	err := a.withToolWorkspace(ctx, caller, func(h runner.Handle, dir, _ string) error {
 		var readErr error
 		data, readErr = runner.ReadFileIn(ctx, h, dir, relPath, maxBytes)
 		return readErr
@@ -2000,8 +2022,8 @@ func (a *Bots) ReadWorkspaceFile(ctx context.Context, caller TaskContext, relPat
 // StageAttachment copies an Upload of the Bot into the working directory of the calling session. It
 // does nothing where that directory is already the Bot Workspace on the control host.
 func (a *Bots) StageAttachment(ctx context.Context, caller TaskContext, attachment Attachment) error {
-	return a.withToolWorkspace(ctx, caller, func(h runner.Handle, dir string) error {
-		return a.stageAttachments(ctx, caller.BotID, h, dir, []Attachment{attachment})
+	return a.withToolWorkspace(ctx, caller, func(h runner.Handle, dir, profile string) error {
+		return a.stageAttachments(ctx, profile, h, dir, []Attachment{attachment})
 	})
 }
 

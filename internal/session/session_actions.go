@@ -65,7 +65,7 @@ func (s *Service) ToolSessionStop(ctx context.Context, r engine.TaskContext, a S
 		if target.task.ID == "" {
 			return nil
 		}
-		actor := tasksvc.Bot(r.BotID)
+		actor := tasksvc.Bot(caller.BotID)
 		return ledger.StopManagedDelivery(ctx, target.task, actor, now)
 	}); err != nil && !errors.Is(err, errStopReplay) {
 		return ActionRef{}, err
@@ -135,7 +135,7 @@ func (s *Service) queueCompact(ctx context.Context, r engine.TaskContext, caller
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		conv, _, err := liveToolSource(ctx, q, r)
+		conv, _, err := liveWorkSource(ctx, q, r)
 		if err != nil {
 			return err
 		}

@@ -74,10 +74,14 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context) (int64, error) {
 
 const consumeTaskQuestion = `-- name: ConsumeTaskQuestion :execrows
 UPDATE questions SET status = 'consumed', settled_at = ?1
-WHERE id = ?2 AND status = 'open' AND action IS NULL
-  AND source_submission_id IN (
-    SELECT submission_id FROM task_inputs
-    WHERE task_id = ?3 AND generation = ?4
+WHERE questions.id = ?2 AND questions.status = 'open' AND questions.action IS NULL
+  AND EXISTS (
+    SELECT 1 FROM task_inputs i
+    JOIN tasks t ON t.id = i.task_id
+    JOIN sessions c ON c.id = questions.session_id
+    WHERE i.submission_id = questions.source_submission_id
+      AND i.task_id = ?3 AND i.generation = ?4
+      AND c.project_id IS t.project_id
   )
 `
 
@@ -393,9 +397,11 @@ func (q *Queries) InsertTaskEntry(ctx context.Context, arg InsertTaskEntryParams
 
 const listTaskQuestions = `-- name: ListTaskQuestions :many
 SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
+JOIN sessions c ON c.id = q.session_id
 JOIN task_inputs i ON i.submission_id = q.source_submission_id
+JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = q.source_submission_id
-WHERE i.task_id = ?1 AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
+WHERE i.task_id = ?1 AND c.project_id IS t.project_id
     AND q.status = 'open' AND s.status = 'done'
 ORDER BY q.rowid
 `

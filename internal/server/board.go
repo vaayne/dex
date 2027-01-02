@@ -33,6 +33,7 @@ type boardRead struct {
 type boardSnapshot struct {
 	attention *api.BoardAttention
 	tasks     []sqlc.ListWorkTasksRow
+	sessions  []session.Session
 }
 
 func (h *handler) GetBoardAttention(ctx context.Context, req api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
@@ -198,11 +199,7 @@ func (h *handler) readBoard(ctx context.Context) (*boardSnapshot, error) {
 		if q := c.Question; q != nil && q.Status == "open" {
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
 			item.TaskKey, item.TaskTitle = optional(c.TaskKey), optional(c.TaskTitle)
-			if index, ok := delivery[c.ID]; ok && tasks[index].AssigneeBotID == c.BotID {
-				needs[task.FormatKey(tasks[index].Number)] = true
-			} else {
-				needs[fmt.Sprintf("session:%d", c.ID)] = true
-			}
+			needs[openQuestionNeedKey(c.Session)] = true
 		}
 		out.Sessions = append(out.Sessions, item)
 	}
@@ -215,7 +212,17 @@ func (h *handler) readBoard(ctx context.Context) (*boardSnapshot, error) {
 		count += int(held[0].Total)
 	}
 	out.AttentionCount = new(count)
-	return &boardSnapshot{attention: &out, tasks: tasks}, nil
+	return &boardSnapshot{attention: &out, tasks: tasks, sessions: sessions}, nil
+}
+
+// openQuestionNeedKey counts an open question once per Task when attribution
+// assigns it to one, including child Sessions and managed forks. A Session
+// without a validated Task keeps its own key.
+func openQuestionNeedKey(c session.Session) string {
+	if c.TaskKey != "" {
+		return c.TaskKey
+	}
+	return fmt.Sprintf("session:%d", c.ID)
 }
 
 // sidebarCandidate runs on the same sources as Board, but does not decide which states appear on Board.

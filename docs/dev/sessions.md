@@ -1,7 +1,8 @@
 # Sessions
 
 This document describes Main, separate Web sessions, and internal delegation
-through child sessions.
+through child sessions. See [Identity](identity.md) for Session attribution
+roots, fail-closed conflict rules, and storage profiles.
 
 ## Sessions
 
