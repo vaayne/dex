@@ -4,6 +4,7 @@ SELECT sqlc.embed(t), CAST(EXISTS (SELECT 1 FROM task_inputs i
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
   AND (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
+  AND (CAST(@owner_bot_id AS TEXT) = '' OR (CASE WHEN t.project_id IS NOT NULL THEN 'coordinator' ELSE coalesce(t.owner_bot_id, t.assignee_bot_id) END) = @owner_bot_id)
   AND (CAST(@project_filter AS TEXT) = '' OR (@project_filter = 'none' AND t.project_id IS NULL) OR t.project_id = @project_filter)
   AND (CAST(@keys AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(@keys)))
   AND (CAST(@status_filter AS TEXT) = '' OR t.status = @status_filter)
@@ -95,7 +96,7 @@ task_deliveries AS (
   )
   WHERE rn = 1
 )
-SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
+SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, t.owner_bot_id, a.name AS bot_name, t.updated_at,
   t.responsible_session_id, t.created_at, t.attention_reason,
   CAST(coalesce(pi.running_at, 0) AS INTEGER) AS running_at,
   CAST(coalesce(pi.queued_at, 0) AS INTEGER) AS queued_at,

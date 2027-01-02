@@ -178,6 +178,46 @@ func TestUserSeesMainInBoardOnlyWhileAQuestionWaits(t *testing.T) {
 	}
 }
 
+func TestUserFiltersTasksAndWorkTreesByOwnerWithoutSeveringSubtrees(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	var coder api.Bot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{
+		"name": "Coder", "provider": "faux", "modelId": "echo",
+	}, &coder, http.StatusCreated)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Delegated to Coder", "status": "ready", "assigneeBotId": coder.ID,
+	}, &task, http.StatusCreated)
+	// Confirm explicit owner_bot_id differs from assignee_bot_id (standalone Task owned by default).
+	conn := controlWriteDB(t, d.dataDir(t))
+	if _, err := conn.ExecContext(t.Context(), "UPDATE tasks SET owner_bot_id = 'default' WHERE number = ?", task.Number); err != nil {
+		t.Fatal(err)
+	}
+
+	var tasksByOwner api.TaskList
+	d.must(t, http.MethodGet, "/api/tasks?ownerBotId=default", nil, &tasksByOwner)
+	if !slices.ContainsFunc(tasksByOwner.Tasks, func(row api.TaskSummary) bool { return row.Key == task.Key }) {
+		t.Fatalf("GET /api/tasks?ownerBotId=default missing %s: %+v", task.Key, tasksByOwner.Tasks)
+	}
+	var tasksByCoderOwner api.TaskList
+	d.must(t, http.MethodGet, "/api/tasks?ownerBotId="+coder.ID, nil, &tasksByCoderOwner)
+	if slices.ContainsFunc(tasksByCoderOwner.Tasks, func(row api.TaskSummary) bool { return row.Key == task.Key }) {
+		t.Fatalf("GET /api/tasks?ownerBotId=%s unexpectedly included %s", coder.ID, task.Key)
+	}
+
+	var workByOwner api.WorkPage
+	d.must(t, http.MethodGet, "/api/work/sessions?ownerBotId=default", nil, &workByOwner)
+	if !slices.ContainsFunc(workByOwner.Recent, func(br api.WorkBranch) bool {
+		return br.Root.Key == task.Key && br.Root.Task != nil &&
+			br.Root.Task.OwnerBotId != nil && *br.Root.Task.OwnerBotId == "default" &&
+			br.Root.Task.AssigneeBotId != nil && *br.Root.Task.AssigneeBotId == coder.ID
+	}) {
+		t.Fatalf("GET /api/work/sessions?ownerBotId=default missing %s: %+v", task.Key, workByOwner.Recent)
+	}
+}
+
 func TestUserKeepsBoardReviewOrderAfterEditingTaskTitles(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
