@@ -18,7 +18,8 @@ import { renderMarkdown, type Components } from "../../lib/markdown";
 import {
   artifactLinkTarget,
   handoffNativeArtifactLink,
-  hasNativeBridge,
+  QuickAskHandoffContext,
+  useHostFeatures,
   useNativeBackOverlay,
 } from "../../lib/native-host";
 import { cn } from "../../lib/utils";
@@ -100,10 +101,12 @@ const markdown: Components = {
   a: function MarkdownLink({ href, id, children }) {
     const { clipped } = useContext(MarkdownState);
     const router = useRouter({ warn: false });
+    const quickAskHandoff = useContext(QuickAskHandoffContext);
     const target = href ? artifactLinkTarget(href) : undefined;
+    const { nativeArtifactDownload } = useHostFeatures();
 
     // Native WebViews block raw Artifact documents when they follow the link without a click event.
-    const destination = target?.kind === "version" && hasNativeBridge() ? previewHref(target) : href;
+    const destination = target?.kind === "version" && nativeArtifactDownload ? previewHref(target) : href;
 
     return (
       <a
@@ -112,7 +115,7 @@ const markdown: Components = {
         tabIndex={clipped ? -1 : undefined}
         className="font-medium text-sidebar-accent-foreground underline"
         onClick={(event) => {
-          if (!href) return;
+          if (event.defaultPrevented || !href) return;
 
           const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 
@@ -128,11 +131,12 @@ const markdown: Components = {
           // decision and the viewer are shared Web behavior, so Web and every embedded
           // native shell (macOS, iOS, iPadOS, Android) act the same. Unpreviewable or
           // unknown targets keep the download behavior below.
-          if (target && router && event.button === 0) {
+          if (target && (router || quickAskHandoff) && event.button === 0) {
             event.preventDefault();
             void resolveArtifactPreview(target).then((route) => {
               if (route) {
-                void router.navigate({ href: previewHref(route) });
+                if (quickAskHandoff) quickAskHandoff.openArtifact(route.artifactId, route.version);
+                else if (router) void router.navigate({ href: previewHref(route) });
               } else if (!handoffNativeArtifactLink(href)) {
                 window.location.href = href;
               }
@@ -147,15 +151,11 @@ const markdown: Components = {
             return;
           }
 
-          if (
-            !router ||
-            event.defaultPrevented ||
-            event.button !== 0 ||
-            !/^\/(?![/\\]|api\/|mcp\/)/.test(href)
-          )
-            return;
+          if (!router || event.button !== 0 || !/^\/(?![/\\]|api\/|mcp\/)/.test(href)) return;
           event.preventDefault();
-          void router.navigate({ href });
+
+          if (quickAskHandoff) quickAskHandoff.openHref(href);
+          else void router.navigate({ href });
         }}
       >
         <LinkedImage.Provider value>{children}</LinkedImage.Provider>

@@ -835,6 +835,8 @@ export type WorkUnread = {
 
 export type WorkTask = {
     projectId?: string;
+    ownerBotId?: string;
+    assigneeBotId?: string;
     key: string;
     title: string;
     status: TaskStatus;
@@ -3305,6 +3307,10 @@ export type ListTasksData = {
          */
         keys?: string;
         botId?: string;
+        /**
+         * Filter Tasks by tree owner (coordinator for Project Tasks, owner_bot_id fallback assignee_bot_id otherwise).
+         */
+        ownerBotId?: string;
         status?: TaskStatus;
         blocked?: boolean;
         inReview?: boolean;
@@ -6722,7 +6728,18 @@ export type ListWorkSessionsData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Legacy Bot filter (matches assignee/root Bot while keeping multi-level subtrees intact).
+         */
         botId?: string;
+        /**
+         * Filter whole work trees by owner (coordinator for Project Tasks, owner_bot_id fallback assignee_bot_id for standalone Tasks, root Bot for standalone Sessions).
+         */
+        ownerBotId?: string;
+        /**
+         * Filter whole work trees by Project ID (or none for work without a Project).
+         */
+        projectId?: string;
         q?: string;
         /**
          * Comma-separated pinned Work keys.

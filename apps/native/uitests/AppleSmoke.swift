@@ -213,7 +213,8 @@ final class AppleSmoke: XCTestCase {
     func testUserConnectsSignsInAndCatchesUpAfterBackground() async throws {
         connect(try XCTUnwrap(fixture["open"]))
         wait(control("Retry"))
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        // Only the trusted local DexShellWebView may exist when a server without auth is rejected.
+        XCTAssertFalse(composer.exists)
         capture("03-no-auth-rejected")
         connect(try XCTUnwrap(fixture["primary"]))
         wait(tokenInput)
@@ -249,6 +250,42 @@ final class AppleSmoke: XCTestCase {
         app.activate()
         waitForReply(to: background)
         capture("06-background-catch-up")
+        verifyDirectBoardTap()
+    }
+
+    private func verifyDirectBoardTap() {
+        let menu = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show sidebar")).firstMatch
+        let openedDrawer = menu.waitForExistence(timeout: 3)
+        if openedDrawer {
+            menu.tap()
+            wait(app.webViews.links["Settings"].firstMatch)
+            capture("17-drawer-open")
+        }
+        let board = app.webViews.links.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "Board", "Board")).firstMatch
+        wait(board)
+        if openedDrawer {
+            // iOS 27.3 WKWebView AXUIElement reports "Activation point invalid" for Board/Artifacts
+            // inside the mobile drawer scroll container even though visual touch hits cleanly.
+            // Tap the element's computed center (no hardcoded screen coordinates).
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            if !board.isHittable {
+                capture("17-board-not-hittable")
+                XCTFail("Expected Board link to be hittable before direct tap. \(app.debugDescription)")
+                return
+            }
+            board.tap()
+        }
+        let search = app.webViews.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR placeholderValue == %@", "Search tasks", "Search tasks")
+        ).firstMatch
+        if !search.waitForExistence(timeout: 15) {
+            capture("17-board-direct-tap-failed")
+            XCTFail("Expected Board Search tasks after Board link tap. \(app.debugDescription)")
+            return
+        }
+        XCTAssertFalse(composer.exists, "Board link tap must navigate away from Chat.")
+        capture("17-board-direct-tap")
     }
 
     private func openSettings() {
@@ -269,7 +306,9 @@ final class AppleSmoke: XCTestCase {
         wait(switcher)
         capture("16-workspace-switcher")
         switcher.tap()
-        let add = control("add-server-button")
+        let add = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Add server", "add-server-button")
+        ).firstMatch
         wait(add)
         add.tap()
         wait(address)
@@ -282,7 +321,8 @@ final class AppleSmoke: XCTestCase {
         connect(primary)
         wait(tokenInput)
         wait(address)
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        // Only the trusted local DexShellWebView may exist before sign-in; no remote workspace composer.
+        XCTAssertFalse(composer.exists)
         signIn(token)
         openChat()
         app.terminate()
@@ -299,7 +339,9 @@ final class AppleSmoke: XCTestCase {
 
         // A server without a Settings link can still open the native switcher.
         app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
-        let forget = control("workspace-item-" + alternate + "-forget")
+        let forget = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Forget " + alternate, "workspace-item-" + alternate + "-forget")
+        ).firstMatch
         wait(forget)
         forget.tap()
         wait(address)

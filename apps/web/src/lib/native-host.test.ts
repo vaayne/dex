@@ -437,6 +437,7 @@ test("the thin shell navigates only to workspace paths and preserves the query s
   try {
     for (const detail of [
       "/integrations?section=skills",
+      "/b/coder/bot#channels",
       "//outside.test",
       "https://outside.test/board",
       "/board#hash",
@@ -445,7 +446,7 @@ test("the thin shell navigates only to workspace paths and preserves the query s
       page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
     }
 
-    expect(paths).toEqual(["/integrations?section=skills"]);
+    expect(paths).toEqual(["/integrations?section=skills", "/b/coder/bot#channels"]);
   } finally {
     stop();
   }

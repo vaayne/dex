@@ -84,6 +84,7 @@ test("local workspace hides server update controls and shows app update section"
     appInfo: {
       version: "0.22.0",
       build: "105",
+      platform: "macos",
       managed: "self",
       available: "0.23.0",
       lastCheck: 1_700_000_000_000,
@@ -108,7 +109,7 @@ test("This app section adapts to page, downloading, installing, development, and
   const iosPage = await renderAbout({
     userAgent: "DexWorkspace/1 DexPlatform/iOS DexShell/2",
     origin: "https://dex.example/settings/about",
-    appInfo: { version: "0.22.0", managed: "page", phase: "idle" },
+    appInfo: { version: "0.22.0", platform: "ios", managed: "page", phase: "idle" },
   });
 
   expect(iosPage).toContain("iOS");

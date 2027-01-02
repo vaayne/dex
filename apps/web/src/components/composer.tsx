@@ -63,6 +63,7 @@ function MenuText({ title, help, shortcut }: { title: string; help: string; shor
 // Look from upstream IceCreamHarness.tsx: a floating card with a model button and round actions.
 export function Composer({
   controls,
+  contextControl,
   fix,
   files,
   running,
@@ -83,6 +84,8 @@ export function Composer({
 }: {
   /** Actions inside the composer card. */
   controls?: ReactNode;
+  /** Context usage control placed beside the primary send/stop action. */
+  contextControl?: ReactNode;
   /** The action after the disabled reason, for example a model picker. */
   fix?: ReactNode;
   /** The attachments for this input. */
@@ -363,7 +366,7 @@ export function Composer({
           "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-dex-group border border-border bg-popover shadow-composer px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls &&
             (expandedSettings
-              ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
+              ? "grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center"
               : "grid-cols-[auto_minmax(0,1fr)_auto_auto]"),
           "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:border-input @lg/composer:p-3",
           dropping && "border-primary focus-within:border-primary",
@@ -490,8 +493,8 @@ export function Composer({
               disabled={!canAttach}
               onClick={() => picker.current?.click()}
               className={cn(
-                "col-start-1 self-end shrink-0 rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center",
-                expandedSettings ? "order-3" : "order-2",
+                "col-start-1 self-end shrink-0 rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground max-lg:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center",
+                expandedSettings ? "order-4 self-center" : "order-2",
               )}
             >
               <Plus className="size-4" />
@@ -523,8 +526,8 @@ export function Composer({
                   aria-label="Session settings"
                   title="Session settings"
                   className={cn(
-                    "order-4 self-end shrink-0 rounded-dex-field text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11 @lg/composer:hidden",
-                    expandedSettings ? "col-start-2" : "col-start-3",
+                    "order-4 self-end shrink-0 rounded-dex-field text-muted-foreground aria-expanded:bg-accent max-lg:size-11 pointer-coarse:size-11 @lg/composer:hidden",
+                    expandedSettings ? "col-start-2 self-center" : "col-start-3",
                   )}
                 >
                   <SlidersHorizontal className="size-4" />
@@ -538,8 +541,10 @@ export function Composer({
               hidden={false}
               ref={settingsRegion}
               className={cn(
-                "dex-composer-controls min-w-0 min-h-11 flex-wrap items-center gap-1 @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center",
-                expandedSettings ? "order-5 col-start-3 flex" : "hidden",
+                "dex-composer-controls min-w-0 flex-nowrap items-center justify-start gap-1 overflow-hidden @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:col-span-1 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center @lg/composer:border-t-0 @lg/composer:pt-0",
+                expandedSettings
+                  ? "order-3 col-span-full flex min-h-9 border-t border-border/50 pt-1 max-lg:min-h-11 pointer-coarse:min-h-11"
+                  : "hidden",
               )}
             >
               {controls}
@@ -548,11 +553,18 @@ export function Composer({
         ) : null}
         <div
           className={cn(
-            "flex items-center gap-1 self-end @lg/composer:order-3 @lg/composer:col-start-3 @lg/composer:self-center",
-            expandedSettings ? "order-6" : "order-5",
+            "flex items-center justify-end gap-1 self-end @lg/composer:order-3 @lg/composer:col-start-3 @lg/composer:self-center",
+            expandedSettings ? "order-5 self-center" : "order-5",
             controls ? "col-start-4" : "col-start-3",
           )}
         >
+          {contextControl ? (
+            <div
+              className={cn("shrink-0 items-center", expandedSettings ? "flex" : "hidden @lg/composer:flex")}
+            >
+              {contextControl}
+            </div>
+          ) : null}
           {stoppable && !hasDraft ? (
             <Button
               type="button"
@@ -564,7 +576,7 @@ export function Composer({
               // A missing model blocks new messages, not stopping the current run.
               disabled={pending}
               onClick={onStop}
-              className="shrink-0 bg-foreground text-card hover:bg-foreground max-sm:size-11 pointer-coarse:size-11"
+              className="shrink-0 bg-foreground text-card hover:bg-foreground max-lg:size-11 pointer-coarse:size-11"
             >
               <span aria-hidden className="size-2.5 rounded-xs bg-current" />
             </Button>
@@ -573,7 +585,7 @@ export function Composer({
             // the menu picks the mode and keeps Stop in reach even when sending is blocked.
             <div
               className={cn(
-                "flex h-8 shrink-0 items-stretch overflow-hidden rounded-dex-field transition-colors duration-150 max-sm:h-11 pointer-coarse:h-11",
+                "flex h-8 shrink-0 items-stretch overflow-hidden rounded-dex-field transition-colors duration-150 max-lg:h-11 pointer-coarse:h-11",
                 canSend ? "dex-primary-surface text-primary-foreground" : "bg-muted text-muted-foreground",
               )}
             >
@@ -590,7 +602,7 @@ export function Composer({
                 <DropdownMenuTrigger
                   aria-label={running && !queueOnly ? "Choose when to send" : "More run actions"}
                   className={cn(
-                    "flex w-6 items-center justify-center border-l transition-colors dex-touch-row max-sm:w-11 pointer-coarse:w-11",
+                    "flex w-6 items-center justify-center border-l transition-colors dex-touch-row max-lg:w-11 pointer-coarse:w-11",
                     canSend
                       ? "border-primary-foreground/25 text-primary-foreground/90 hover:bg-primary-foreground/10 hover:text-primary-foreground"
                       : "border-border text-foreground hover:bg-accent",
@@ -652,7 +664,7 @@ export function Composer({
               }
               disabled={command ? writesBlocked || pending : !canSend}
               className={cn(
-                "shrink-0 transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:px-3",
+                "shrink-0 transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-lg:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:px-3",
                 // A disabled button is gray, so the accent color always means "you can send".
                 !(canSend || command) && "bg-muted text-muted-foreground disabled:opacity-100",
               )}

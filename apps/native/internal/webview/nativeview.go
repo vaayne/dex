@@ -71,12 +71,15 @@ type HostController struct {
 	OnReset        func()
 	OnFinished     func()
 	OnAuthRequired func()
+	OnStorageMode  func(string)
 }
 
 type Config struct {
-	Origin      string `json:"origin"`
-	InitialPath string `json:"path"`
-	AuthToken   string `json:"token"`
+	Origin              string `json:"origin"`
+	InitialPath         string `json:"path"`
+	AuthToken           string `json:"token"`
+	DisableViewer       bool   `json:"disableViewer,omitempty"`
+	AllowSharedFallback bool   `json:"allowSharedFallback,omitempty"`
 }
 
 func validInitialPath(raw string) bool {
@@ -188,6 +191,11 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 			case "authRequired":
 				if host.OnAuthRequired != nil {
 					host.OnAuthRequired()
+				}
+				return
+			case "storageMode":
+				if mode, ok := data.(string); ok && host.OnStorageMode != nil {
+					host.OnStorageMode(mode)
 				}
 				return
 			case "failure":

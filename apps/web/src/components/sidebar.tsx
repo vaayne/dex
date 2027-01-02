@@ -3,7 +3,7 @@ import { ProjectNav } from "./project-nav";
 import { QuotaButton } from "./provider-quota";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Cable, Clock, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { Cable, ChevronsUpDown, Clock, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { useNavigation } from "../lib/navigation-model";
 import { type BotStatus } from "../lib/board-attention";
@@ -28,9 +28,9 @@ import { ShellContext } from "./page";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
-import { buttonVariants } from "./ui/button";
 import { fieldClass } from "./ui/input";
-import { getWorkspaceInfo, WorkspaceSwitcher } from "./workspace-settings";
+import { useHostFeatures } from "../lib/native-host";
+import { useWorkspaceInfo, workspaceSettingsHref } from "./workspace-settings";
 
 const current = sidebarCurrent;
 const row = sidebarRow;
@@ -72,7 +72,8 @@ export function Sidebar({
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrollFade(scrollRef);
   const showHints = useShortcutHints() && Boolean(resize);
-  const workspace = getWorkspaceInfo();
+  const workspace = useWorkspaceInfo();
+  const { switchWorkspace } = useHostFeatures();
   const brandTitle = workspace?.label ?? "Dex";
   const brandSubtitle = workspace?.subtitle ?? window.location.host;
 
@@ -85,6 +86,9 @@ export function Sidebar({
         </span>
         <span className="truncate text-xs leading-tight text-muted-foreground">{brandSubtitle}</span>
       </span>
+      {switchWorkspace ? (
+        <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      ) : null}
     </>
   );
 
@@ -132,8 +136,19 @@ export function Sidebar({
         </div>
       ) : null}
       <div className="shrink-0 px-2 pb-2">
-        <div className="dex-sidebar-brand flex min-w-0 items-center gap-3 rounded-dex-group px-2 py-1.5">
-          {brandInner}
+        <div className="dex-sidebar-brand flex min-w-0 items-center gap-2 rounded-dex-group px-1 py-1">
+          {switchWorkspace ? (
+            <a
+              href={workspaceSettingsHref}
+              aria-label={`Switch workspace, ${brandTitle}`}
+              title={`Switch workspace, ${brandTitle}`}
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-dex-group px-1.5 py-1 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {brandInner}
+            </a>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-1">{brandInner}</div>
+          )}
           {!resize ? lead : null}
         </div>
       </div>
@@ -193,8 +208,7 @@ export function Sidebar({
         </div>
         <ScrollFadeOverlay visible={scrolled} surface="sidebar" />
       </div>
-      <Footer drawer={!resize} area={area} showHints={showHints} onNavigate={onNavigate} />
-      <WorkspaceSwitcher className="shrink-0 border-t border-border p-2" />
+      <Footer area={area} showHints={showHints} onNavigate={onNavigate} />
       {resize ? (
         <SidebarResizer
           side="left"
@@ -262,7 +276,11 @@ function WorkspaceNav({
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
     : "Board";
 
-  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
+  const link = cn(
+    row,
+    current,
+    "dex-touch-row w-full outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+  );
 
   return (
     <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1">
@@ -285,7 +303,7 @@ function WorkspaceNav({
             {...resource(item.to)}
             disabled={disabled}
             aria-current={area === item.area ? "page" : undefined}
-            aria-label={itemLabel}
+            aria-label={itemLabel !== item.label ? itemLabel : undefined}
             onClick={disabled ? undefined : onNavigate}
             onPointerEnter={prefetch ? () => scheduleHoverPrefetch(`nav:${item.area}`, prefetch) : undefined}
             onPointerLeave={prefetch ? () => cancelHoverPrefetch(`nav:${item.area}`) : undefined}
@@ -296,7 +314,7 @@ function WorkspaceNav({
             <span className={sidebarRowLead}>
               <Icon size={16} aria-hidden />
             </span>
-            {item.label}
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.area === "board" && showHints ? (
               <ShortcutBadge keys={item.shortcut} className="ml-auto" />
             ) : item.area === "board" && attentionCount ? (
@@ -321,14 +339,12 @@ function WorkspaceNav({
   );
 }
 
-/** Settings stays anchored in a single compact row at the bottom of the sidebar. */
+/** Settings stays anchored in a compact stacked footer shared by sidebar and drawer. */
 function Footer({
-  drawer,
   area,
   showHints,
   onNavigate,
 }: {
-  drawer: boolean;
   area: string | undefined;
   showHints?: boolean;
   onNavigate?: () => void;
@@ -341,16 +357,14 @@ function Footer({
 
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
 
-  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
+  const link = cn(
+    row,
+    current,
+    "dex-touch-row w-full outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+  );
 
   return (
-    <nav
-      aria-label="Settings"
-      className={cn(
-        "flex shrink-0 gap-1 border-t border-border p-2",
-        drawer ? "items-center justify-end [&>button]:flex-1" : "flex-col",
-      )}
-    >
+    <nav aria-label="Settings" className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
       <QuotaButton />
       <Link
         to="/settings"
@@ -361,16 +375,12 @@ function Footer({
         onPointerLeave={() => cancelHoverPrefetch("nav:settings")}
         onPointerDown={() => prefetchSettings()}
         onFocus={() => prefetchSettings()}
-        className={
-          drawer
-            ? "relative flex size-11 shrink-0 items-center justify-center rounded-dex-row text-muted-foreground hover:bg-accent"
-            : link
-        }
+        className={link}
       >
         <span className={sidebarRowLead}>
           <Settings size={16} aria-hidden />
         </span>
-        <span className={drawer ? "sr-only" : "truncate"}>Settings</span>
+        <span className="min-w-0 flex-1 truncate">Settings</span>
         {showHints ? (
           <ShortcutBadge keys="⌘," className="ml-auto" />
         ) : errors ? (
@@ -378,7 +388,7 @@ function Footer({
             role="img"
             aria-label={label}
             title={label}
-            className={cn("size-2 rounded-full bg-red-solid", drawer && "absolute right-1 top-1")}
+            className="ml-auto size-2 shrink-0 rounded-full bg-red-solid"
           />
         ) : null}
       </Link>

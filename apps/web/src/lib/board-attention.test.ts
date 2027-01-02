@@ -162,3 +162,68 @@ test("Tasks that wait for the Owner count once, and unread results do not count"
   expect(botStatus("b", board, 0)).toBeUndefined();
   expect(botStatus("c", board, 0)).toBeUndefined();
 });
+
+test("Board owner taskScope matches task-linked questions, results, and taskAttention by taskKey", () => {
+  const board: BoardAttention = {
+    ...empty,
+    sessions: [
+      {
+        botId: "executor",
+        id: 7,
+        title: "Cross-bot delivery",
+        main: false,
+        busy: false,
+        state: "attention",
+        taskKey: "T-42",
+        question: { id: "q-cross", text: "Ship option A?", options: ["A"] },
+      },
+      {
+        botId: "owner",
+        id: 8,
+        title: "Other owner delivery",
+        main: false,
+        busy: false,
+        state: "attention",
+        taskKey: "T-99",
+        question: { id: "q-other", text: "Wrong owner", options: ["B"] },
+      },
+      {
+        botId: "owner",
+        id: 9,
+        title: "Standalone owner chat",
+        main: false,
+        busy: false,
+        state: "attention",
+        question: { id: "q-solo", text: "Standalone?", options: ["Y"] },
+      },
+    ],
+    results: [
+      { ...result, runId: "r-cross", botId: "executor", taskKey: "T-42" },
+      { ...result, runId: "r-other", botId: "owner", taskKey: "T-99" },
+      { ...result, runId: "r-solo", botId: "owner" },
+    ],
+    taskAttention: [
+      { key: "T-42", title: "Owned by A, run by B", assigneeBotId: "executor" },
+      { key: "T-99", title: "Owned by B, run by A", assigneeBotId: "owner" },
+    ],
+    automations: [{ id: "auto-a", botId: "owner", name: "Owner setup", setup: true }],
+  };
+
+  const ownerScope = { keys: new Set(["T-42"]), projectFiltered: false };
+  const ownerItems = attentionItems(board, { events: [held], total: 1 }, "owner", ownerScope);
+  expect(ownerItems.questions.map((item) => item.question.id)).toEqual(["q-cross", "q-solo"]);
+  expect(ownerItems.results.map((item) => item.runId)).toEqual(["r-cross", "r-solo"]);
+  expect(ownerItems.taskAttention.map((item) => item.key)).toEqual(["T-42"]);
+  expect(ownerItems.setup.map((item) => item.id)).toEqual(["auto-a"]);
+  expect(ownerItems.held).toBeUndefined();
+  expect(ownerItems.count).toBe(4);
+
+  const projectScope = { keys: new Set(["T-42"]), projectFiltered: true };
+  const projectItems = attentionItems(board, { events: [held], total: 1 }, undefined, projectScope);
+  expect(projectItems.questions.map((item) => item.question.id)).toEqual(["q-cross"]);
+  expect(projectItems.results.map((item) => item.runId)).toEqual(["r-cross"]);
+  expect(projectItems.taskAttention.map((item) => item.key)).toEqual(["T-42"]);
+  expect(projectItems.setup).toEqual([]);
+  expect(projectItems.held).toBeUndefined();
+  expect(projectItems.count).toBe(2);
+});

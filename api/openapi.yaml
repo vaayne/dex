@@ -93,6 +93,10 @@ paths:
           name: botId
           schema: { type: string }
         - in: query
+          name: ownerBotId
+          description: Filter Tasks by tree owner (coordinator for Project Tasks, owner_bot_id fallback assignee_bot_id otherwise).
+          schema: { type: string }
+        - in: query
           name: status
           schema: { $ref: "#/components/schemas/TaskStatus" }
         - in: query
@@ -2074,6 +2078,15 @@ paths:
       parameters:
         - in: query
           name: botId
+          description: Legacy Bot filter (matches assignee/root Bot while keeping multi-level subtrees intact).
+          schema: { type: string }
+        - in: query
+          name: ownerBotId
+          description: Filter whole work trees by owner (coordinator for Project Tasks, owner_bot_id fallback assignee_bot_id for standalone Tasks, root Bot for standalone Sessions).
+          schema: { type: string }
+        - in: query
+          name: projectId
+          description: Filter whole work trees by Project ID (or none for work without a Project).
           schema: { type: string }
         - in: query
           name: q
@@ -5246,6 +5259,8 @@ components:
       required: [key, title, status, needsAttention]
       properties:
         projectId: { type: string }
+        ownerBotId: { type: string }
+        assigneeBotId: { type: string }
         key: { type: string }
         title: { type: string }
         status: { $ref: "#/components/schemas/TaskStatus" }

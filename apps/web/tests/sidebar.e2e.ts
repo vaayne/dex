@@ -312,7 +312,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
     board.getByRole("searchbox").fill(prefix),
   ]);
 
-  expect(new URL(visible.url).searchParams.get("botId")).toBe(last.id);
+  expect(new URL(visible.url).searchParams.get("ownerBotId")).toBe(last.id);
   await expand.click();
   await expect(choice).toHaveValue(last.id);
 
@@ -330,7 +330,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
   await expect(screen.getByRole("button", "Expand Board", { exact: true })).toBeVisible();
   const [hidden] = await Promise.all([browser.waitForRequest(work), browser.keyboard.press("Meta+Alt+1")]);
   expect(new URL(hidden.url).searchParams.get("q")).toBe(first.name);
-  expect(new URL(hidden.url).searchParams.get("botId")).toBe(last.id);
+  expect(new URL(hidden.url).searchParams.get("ownerBotId")).toBe(last.id);
 
   await browser.setViewport({ width: 600, height: 844 });
   expect(await browser.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true);
@@ -342,7 +342,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
     board.getByRole("searchbox").fill(last.name),
   ]);
 
-  expect(new URL(narrow.url).searchParams.get("botId")).toBe(last.id);
+  expect(new URL(narrow.url).searchParams.get("ownerBotId")).toBe(last.id);
   await expect(filter).toHaveCount(1);
   await board.getByRole("button", "New task or session").click();
   await expect(screen.getByRole("button", `New session · ${first.name}`)).toBeVisible();

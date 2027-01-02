@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,8 +73,15 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				t.Fatal("expected OAuth support after embedded ready")
 			}
 			mac := tc.platform == core.OSMacOS
-			geometry := hostCapabilitiesPayload{Touch: !mac, DynamicType: 1,
-				Top: 47, Bottom: 34, Left: 11.5, RevealArtifact: mac, SameDeviceDesktop: mac, DirectDesktopExternal: tc.platform == core.OSAndroid, ArtifactViewer: true}
+			android := tc.platform == core.OSAndroid
+			geometry := hostCapabilitiesPayload{
+				Touch: !mac, DynamicType: 1,
+				Top: 47, Bottom: 34, Left: 11.5,
+				RevealArtifact: mac, SameDeviceDesktop: mac, DirectDesktopExternal: android, ArtifactViewer: true,
+				SwitchWorkspace: true, LocalWorkspace: true,
+				EmbeddedDesktopViewer: true, TailRemoteRecall: android || tc.platform == core.OSIOS,
+				NativeArtifactDownload: true, NativeOAuth: true,
+			}
 			snapshot := func() string {
 				detail, err := json.Marshal(geometry)
 				if err != nil {
@@ -117,6 +125,21 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				want = append(want, "dex-native-window-focus true")
 			}
 			assertEvents(append(want, snapshot())...)
+			// Confirm platform field is emitted in dex-native-app-info.
+			foundPlatform := false
+			for _, command := range app.FindMounted(web).NativeCommands {
+				var event struct {
+					Name   string         `json:"name"`
+					Detail jsontext.Value `json:"detail"`
+				}
+				if raw, ok := command.Args.(string); ok && json.Unmarshal([]byte(raw), &event) == nil &&
+					event.Name == "dex-native-app-info" && strings.Contains(string(event.Detail), `"platform"`) {
+					foundPlatform = true
+				}
+			}
+			if !foundPlatform {
+				t.Fatal("expected platform in dex-native-app-info")
+			}
 		})
 	}
 }

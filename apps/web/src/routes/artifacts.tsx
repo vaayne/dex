@@ -27,7 +27,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { artifactPreviewKind } from "../lib/artifact-preview";
 import { useLayoutMode } from "../lib/layout";
-import { useHostFeatures, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
+import { useHostFeatures, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
 import { putSessionDraft } from "../lib/session-draft";
 import { useListKeyboard } from "../lib/use-list-keyboard";
 import { sessionTime } from "../lib/sessions";
@@ -54,7 +54,6 @@ import { Select } from "../components/form";
 import { Empty, MainPane } from "../components/page";
 import { GenUIView } from "../components/bot/genui-view";
 import { Markdown } from "../components/bot/transcript";
-import { getWorkspaceInfo } from "../components/workspace-settings";
 import { Button, buttonVariants } from "../components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
@@ -665,6 +664,7 @@ export function ArtifactsPage({
 }
 
 function FilePreview({ entry }: { entry: ArtifactVersion }) {
+  const { localWorkspace } = useHostFeatures();
   const type = fileType(entry.fileName);
   const uiSpec = artifactUiSpecPattern.test(entry.fileName);
 
@@ -681,12 +681,7 @@ function FilePreview({ entry }: { entry: ArtifactVersion }) {
   });
 
   // The Local bridge rejects SVG static responses; Save uses the byte route.
-  if (
-    type === "Images" &&
-    /\.svg$/i.test(entry.fileName) &&
-    isNativeWorkspace() &&
-    getWorkspaceInfo()?.isLocal
-  )
+  if (type === "Images" && /\.svg$/i.test(entry.fileName) && localWorkspace)
     return <Empty title="SVG preview unavailable">Save this SVG, then open the saved file to view it.</Empty>;
 
   if (type === "Images")

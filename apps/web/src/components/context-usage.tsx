@@ -23,7 +23,7 @@ const cacheRate = new Intl.NumberFormat("en-US", { style: "percent", maximumFrac
 const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
 
 const touchTarget =
-  "dex-touch-row max-sm:min-w-11 pointer-coarse:min-w-11 dex-touch:min-h-11 dex-touch:min-w-11";
+  "dex-touch-row max-lg:min-w-11 pointer-coarse:min-w-11 dex-touch:min-h-11 dex-touch:min-w-11";
 
 export function ContextRingIcon({ pct }: { pct: number }) {
   return (
@@ -151,7 +151,7 @@ export function ContextRing({
     size: "xs",
     "aria-label": triggerLabel,
     title: triggerLabel,
-    className: cn("ml-auto min-w-6 shrink-0 gap-1 rounded-full px-1", touchTarget),
+    className: cn("min-w-6 shrink-0 gap-1 rounded-full px-1", touchTarget),
     children: (
       <>
         <span className={cn("inline-flex", busy && "motion-safe:animate-pulse")}>

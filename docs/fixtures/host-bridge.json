@@ -4,6 +4,8 @@
     { "op": "ready", "embedded": false },
     { "op": "unready" },
     { "op": "authRequired" },
+    { "op": "hideQuickAsk" },
+    { "op": "openMain", "kind": "bot", "botId": "default" },
     { "op": "appearance", "value": "dark" },
     { "op": "checkAppUpdates" },
     {
@@ -32,6 +34,8 @@
     "dex-native-command": "search",
     "dex-native-navigate": "/board",
     "dex-native-share": { "text": "Note", "files": [], "botId": "default" },
+    "dex-native-open-session-draft": { "botId": "default", "sessionId": 1, "draft": "Edit draft" },
+    "dex-native-quick-ask-visible": true,
     "dex-native-oauth": true,
     "dex-native-oauth-result": { "nonce": "sample", "status": "ok" },
     "dex-native-window-focus": true,
@@ -47,7 +51,13 @@
       "sameDeviceDesktop": false,
       "directDesktopExternal": false,
       "htmlPreview": true,
-      "artifactViewer": true
+      "artifactViewer": true,
+      "switchWorkspace": true,
+      "localWorkspace": false,
+      "embeddedDesktopViewer": true,
+      "tailRemoteRecall": false,
+      "nativeArtifactDownload": true,
+      "nativeOAuth": false
     },
     "dex-native-app-info": { "version": "1.0", "managed": "development", "phase": "idle" },
     "dex-native-back": true,

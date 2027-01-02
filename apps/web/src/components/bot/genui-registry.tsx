@@ -361,7 +361,7 @@ export const { registry: genUIRegistry } = defineRegistry(genUICatalog, {
           size="sm"
           disabled={disabled}
           onClick={() => emit("press")}
-          className="w-fit max-sm:min-h-10"
+          className="w-fit max-lg:min-h-10 pointer-coarse:min-h-10"
         >
           {props.label}
         </Button>

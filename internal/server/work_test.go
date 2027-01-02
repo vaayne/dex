@@ -117,3 +117,103 @@ func TestBoardFiltersRecentAndUnreadByBranch(t *testing.T) {
 		t.Fatalf("unreadOnly = %+v, want T-2 with its unread child", unreadPage.Recent)
 	}
 }
+
+func TestBoardMultiLevelCrossBotTreeOwnerFilterSearchAndCycles(t *testing.T) {
+	t.Parallel()
+	ownerA := "owner-a"
+	assigneeB := "coder"
+	projectID := "proj-1"
+
+	// Task owned by owner-a (or project-1/coordinator), executed by coder, with multi-hop cross-Bot children.
+	taskItem := makeTestWorkItem("T-30", assigneeB, nil, &api.WorkTask{
+		Key: "T-30", Title: "Ship unified board", Status: api.TaskStatusInProgress,
+		OwnerBotId: &ownerA, AssigneeBotId: &assigneeB,
+	})
+	taskItem.endedAt = 100
+	delivery := makeTestWorkItem("coder:10", assigneeB, &api.Session{Id: 10, Title: "Delivery"}, nil)
+	delivery.parentTaskKey, delivery.isDelivery, delivery.endedAt, delivery.UpdatedAt = "T-30", true, 100, 100
+	workerB := makeTestWorkItem("advisor:11", "advisor", &api.Session{Id: 11, ParentId: new(int64(10)), Title: "Advisor review"}, nil)
+	workerB.parentTaskKey, workerB.endedAt, workerB.UpdatedAt, workerB.unreadAt = "T-30", 110, 110, 110
+	workerC := makeTestWorkItem("reviewer:12", "reviewer", &api.Session{Id: 12, ParentId: new(int64(11)), Title: "Deep match needle"}, nil)
+	workerC.parentTaskKey, workerC.activeAt, workerC.endedAt, workerC.UpdatedAt = "T-30", 120, 120, 120
+	sibling := makeTestWorkItem("helper:13", "helper", &api.Session{Id: 13, ParentId: new(int64(10)), Title: "Unrelated sibling"}, nil)
+	sibling.parentTaskKey, sibling.endedAt, sibling.UpdatedAt, sibling.unreadAt = "T-30", 130, 130, 130
+
+	projTask := makeTestWorkItem("T-31", assigneeB, nil, &api.WorkTask{
+		Key: "T-31", Title: "Project task", Status: api.TaskStatusReady,
+		ProjectId: &projectID, OwnerBotId: new("coordinator"), AssigneeBotId: &assigneeB,
+	})
+	projTask.endedAt = 50
+	projChild := makeTestWorkItem("coder:20", assigneeB, &api.Session{Id: 20, Title: "Proj child"}, nil)
+	projChild.parentTaskKey, projChild.endedAt, projChild.UpdatedAt = "T-31", 55, 55
+
+	// Pure 2-node cycle with no external root.
+	cycA := makeTestWorkItem("bot:91", "bot", &api.Session{Id: 91, ParentId: new(int64(92)), Title: "Cycle A"}, nil)
+	cycA.endedAt = 20
+	cycB := makeTestWorkItem("bot:92", "bot", &api.Session{Id: 92, ParentId: new(int64(91)), Title: "Cycle B"}, nil)
+	cycB.endedAt = 21
+
+	all := []workItem{taskItem, delivery, workerB, workerC, sibling, projTask, projChild, cycA, cycB}
+
+	// Owner filter matches T-30 and keeps entire 3-level cross-Bot subtree without severing.
+	var byOwner api.WorkPage
+	groupWork(&byOwner, all, workOptions{ownerBotID: ownerA, limit: 5})
+	if len(byOwner.Active) != 1 || byOwner.Active[0].Root.Key != "T-30" {
+		t.Fatalf("owner filter active = %+v, want [T-30]", byOwner.Active)
+	}
+	// Pre-order follows sibling UpdatedAt descending: helper:13 (130) precedes advisor:11 (110).
+	wantOrder := []string{"coder:10", "helper:13", "advisor:11", "reviewer:12"}
+	gotOrder := make([]string, 0, len(byOwner.Active[0].Children))
+	for _, c := range byOwner.Active[0].Children {
+		gotOrder = append(gotOrder, c.Key)
+	}
+	if !slices.Equal(gotOrder, wantOrder) {
+		t.Fatalf("owner filter children = %v, want pre-order %v", gotOrder, wantOrder)
+	}
+
+	// Search matching deep node C keeps ancestors (T-30 -> coder:10 -> advisor:11 -> reviewer:12),
+	// prunes unrelated sibling helper:13, and excludes helper:13 from Unread.
+	var searched api.WorkPage
+	groupWork(&searched, all, workOptions{term: "needle", limit: 5})
+	if len(searched.Active) != 1 || searched.Active[0].Root.Key != "T-30" {
+		t.Fatalf("search active = %+v, want [T-30]", searched.Active)
+	}
+	gotSearch := make([]string, 0, len(searched.Active[0].Children))
+	for _, c := range searched.Active[0].Children {
+		gotSearch = append(gotSearch, c.Key)
+	}
+	if !slices.Equal(gotSearch, []string{"coder:10", "advisor:11", "reviewer:12"}) {
+		t.Fatalf("search children = %v, want ancestors + deep match only", gotSearch)
+	}
+	if len(searched.Unread) != 1 || searched.Unread[0].Id != 11 {
+		t.Fatalf("search unread = %+v, want only kept advisor:11 (not pruned sibling 13)", searched.Unread)
+	}
+
+	// Project filter keeps only T-31 and its subtree; coordinator owner also matches T-31.
+	var byProject api.WorkPage
+	groupWork(&byProject, all, workOptions{projectID: projectID, limit: 5})
+	if len(byProject.Recent) != 1 || byProject.Recent[0].Root.Key != "T-31" || len(byProject.Recent[0].Children) != 1 {
+		t.Fatalf("project filter = %+v, want T-31 with child", byProject.Recent)
+	}
+	var byCoord api.WorkPage
+	groupWork(&byCoord, all, workOptions{ownerBotID: "coordinator", limit: 5})
+	if len(byCoord.Recent) != 1 || byCoord.Recent[0].Root.Key != "T-31" {
+		t.Fatalf("coordinator owner filter = %+v, want T-31", byCoord.Recent)
+	}
+
+	// Unfiltered call recovers pure cycle nodes without looping or dropping them.
+	var unfiltered api.WorkPage
+	groupWork(&unfiltered, all, workOptions{limit: 10})
+	foundCycle := false
+	for _, br := range unfiltered.Recent {
+		if br.Root.Key == "bot:91" || br.Root.Key == "bot:92" {
+			foundCycle = true
+			if len(br.Children) != 1 {
+				t.Fatalf("cycle branch = %+v, want 1 child", br)
+			}
+		}
+	}
+	if !foundCycle {
+		t.Fatalf("pure cycle nodes were dropped: %+v", unfiltered.Recent)
+	}
+}

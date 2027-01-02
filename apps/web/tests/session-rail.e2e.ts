@@ -12,6 +12,7 @@ import {
   createBotSession,
   createTask,
   getBoardAttention,
+  getSession,
   getSessionHistory,
   listSessions,
   sendMessage,
@@ -1451,6 +1452,159 @@ test("phone Chat opens shared Board drawer, disables header Bot link, and keeps 
     await expect(
       screen.getByRole("region", "Up Next", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toBeVisible();
+  } finally {
+    await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
+  }
+});
+
+test("Board rail renders recursive multi-level cross-Bot trees and Option 1 owner filtering identically on desktop and mobile", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createFauxClient(await browser.url());
+  const owner = await seedBot(client, "TreeOwner");
+  const executor = await seedBot(client, "TreeExec");
+  const helper = await seedBot(client, "TreeHelper");
+
+  const { data: task } = await createTask({
+    client,
+    body: {
+      title: `Tree task ${randomUUID().slice(0, 6)}`,
+      status: "in_progress",
+      assigneeBotId: executor.id,
+    },
+    throwOnError: true,
+  });
+
+  // Wait for the initial Task wake turn on the echo model to settle before switching to faux/spawn.
+  const deliveryId = task.responsibleSessionId!;
+
+  await expect
+    .poll(
+      async () => {
+        const { data } = await getSession({
+          client,
+          path: { botId: executor.id, sessionId: deliveryId },
+          throwOnError: true,
+        });
+
+        return data.busy;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(false);
+
+  await expect
+    .poll(
+      async () => {
+        const { data } = await getSessionHistory({
+          client,
+          path: { botId: executor.id, sessionId: deliveryId },
+          query: { before: Number.MAX_SAFE_INTEGER },
+          throwOnError: true,
+        });
+
+        return data.items.some((item) => item.kind === "assistant");
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  await setSessionSettings({
+    client,
+    path: { botId: executor.id, sessionId: deliveryId },
+    body: { provider: "faux", modelId: "spawn" },
+    throwOnError: true,
+  });
+
+  const childTitle = `Cross-bot child ${randomUUID().slice(0, 6)}`;
+  await sendMessage({
+    client,
+    path: { botId: executor.id, sessionId: deliveryId },
+    body: {
+      id: randomUUID(),
+      text: JSON.stringify({
+        bot: helper.name,
+        title: childTitle,
+        message: "Child spawned",
+        provider: "faux",
+        modelId: "echo",
+      }),
+    },
+    throwOnError: true,
+  });
+
+  let childId: number | undefined;
+
+  await expect
+    .poll(
+      async () => {
+        const { data } = await listSessions({ client, path: { botId: helper.id }, throwOnError: true });
+        childId = data.sessions.find((row) => row.title === childTitle && row.parentId === deliveryId)?.id;
+
+        return childId ?? 0;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+
+  await setSessionSettings({
+    client,
+    path: { botId: helper.id, sessionId: childId! },
+    body: { provider: "faux", modelId: "spawn" },
+    throwOnError: true,
+  });
+
+  const grandchildTitle = `Grandchild leaf ${randomUUID().slice(0, 6)}`;
+  await sendMessage({
+    client,
+    path: { botId: helper.id, sessionId: childId! },
+    body: {
+      id: randomUUID(),
+      text: JSON.stringify({
+        bot: owner.name,
+        title: grandchildTitle,
+        message: "Grandchild spawned",
+        provider: "faux",
+        modelId: "echo",
+      }),
+    },
+    throwOnError: true,
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const { data } = await listSessions({ client, path: { botId: owner.id }, throwOnError: true });
+
+        return data.sessions.some((row) => row.title === grandchildTitle && row.parentId === childId);
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  try {
+    await app.open(`/b/${executor.id}`);
+    const rail = browser.locator(railSelector);
+    await expect(rail).toBeVisible();
+    await rail.getByRole("combobox", "Filter Board by Bot").selectOption({ value: executor.id });
+
+    // Search expands every ancestor down to the grandchild leaf.
+    await rail.getByRole("button", "Search Board").click();
+    await rail.getByRole("searchbox").fill(grandchildTitle);
+    await expect(rail.getByRole("link", new RegExp(grandchildTitle))).toBeVisible();
+    await expect(browser.locator(`${railSelector} [data-rail-depth="2"]`)).toBeVisible();
+
+    // Mobile drawer shows the exact same tree and Option 1 filter.
+    await browser.setViewport({ width: 390, height: 844 });
+    await screen.getByRole("button", "Board", { exact: true }).click();
+    const drawer = screen.getByRole("dialog", "Board");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("link", new RegExp(grandchildTitle))).toBeVisible();
+    await expect(browser.locator('.dex-session-drawer [data-rail-depth="2"]')).toBeVisible();
   } finally {
     await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
   }

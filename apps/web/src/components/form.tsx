@@ -16,17 +16,20 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
 type FieldIds = { id: string; describedBy: string | undefined; invalid: boolean };
 
 export function Field({
+  id: providedId,
   label,
   hint,
   error,
   children,
 }: {
+  id?: string;
   label: ReactNode;
   hint?: ReactNode;
   error?: string;
   children: (ids: FieldIds) => ReactNode;
 }) {
-  const id = useId();
+  const generatedId = useId();
+  const id = providedId ?? generatedId;
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const describedBy = [hint ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;

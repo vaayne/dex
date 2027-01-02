@@ -13,17 +13,18 @@ import (
 // workspaceHost holds OS events until the active workspace has an authenticated Shell.
 // The root scope owns it. File reads post their results back to that scope.
 type workspaceHost struct {
-	target      string
-	generation  uint64
-	send        func(string, any)
-	ready       bool
-	route       string
-	shares      []sharedDraft
-	status      *nativeStatus
-	nativeStore *workspaceStore
-	pane        *webview.HostController
-	oauthID     uint64
-	oauthCancel func()
+	target       string
+	generation   uint64
+	send         func(string, any)
+	ready        bool
+	route        string
+	sessionDraft *sessionDraftEvent
+	shares       []sharedDraft
+	status       *nativeStatus
+	nativeStore  *workspaceStore
+	pane         *webview.HostController
+	oauthID      uint64
+	oauthCancel  func()
 }
 
 func (h *workspaceHost) switchTarget(target string) {
@@ -42,6 +43,27 @@ func (h *workspaceHost) openRoute(route string) {
 		h.route = route
 		h.deliver()
 	}
+}
+
+type sessionDraftEvent struct {
+	BotID     string `json:"botId"`
+	SessionID int64  `json:"sessionId"`
+	Draft     string `json:"draft"`
+}
+
+// openMainTarget bypasses validStatusRoute (which restricts Widgets/Notifications)
+// and delivers a validated Quick Ask handoff directly to the active workspace.
+func (h *workspaceHost) openMainTarget(route string, draft *sessionDraftEvent) {
+	if route == "" && draft == nil {
+		return
+	}
+	if draft != nil {
+		h.sessionDraft = draft
+	}
+	if route != "" {
+		h.route = route
+	}
+	h.deliver()
 }
 
 func (h *workspaceHost) setReady(ready bool) {
@@ -69,6 +91,10 @@ func (h *workspaceHost) deliver() {
 	if !h.ready || h.send == nil {
 		return
 	}
+	if h.sessionDraft != nil {
+		h.send("dex-native-open-session-draft", *h.sessionDraft)
+		h.sessionDraft = nil
+	}
 	if h.route != "" {
 		h.send("dex-native-navigate", h.route)
 		h.route = ""
@@ -81,11 +107,16 @@ func (h *workspaceHost) deliver() {
 
 type hostMessage struct {
 	Op         string `json:"op"`
+	Surface    string `json:"surface"`
 	CanGoBack  bool   `json:"canGoBack"`
 	Embedded   bool   `json:"embedded"`
 	Value      string `json:"value"`
 	Kind       string `json:"kind"`
 	BotID      string `json:"botId"`
+	SessionID  int64  `json:"sessionId"`
+	Draft      string `json:"draft"`
+	TaskKey    string `json:"taskKey"`
+	Section    string `json:"section"`
 	SessionSeg string `json:"sessionSeg"`
 	ItemID     string `json:"itemId"`
 	Title      string `json:"title"`

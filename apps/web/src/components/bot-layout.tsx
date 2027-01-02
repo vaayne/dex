@@ -581,13 +581,12 @@ function BotPane({
 
   const taskDetail = useQuery({
     ...getTaskOptions({ path: { taskKey: taskKey ?? "" } }),
-    enabled: !isMobile && Boolean(taskKey),
+    enabled: Boolean(taskKey),
   });
 
-  const taskStatus = !isMobile && taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
+  const taskStatus = taskDetail.data?.task ? taskPrimaryStatus(taskDetail.data.task) : undefined;
 
-  const taskTitle =
-    !isMobile && taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
+  const taskTitle = taskKey ? (taskDetail.data?.task.title ?? confirmedShown?.taskTitle) : undefined;
 
   const headerTitles = chatHeaderTitles({
     isMain,
@@ -603,11 +602,22 @@ function BotPane({
 
   const mobileHeaderTitle = isMain ? displayBot.name : sessionTitle;
 
-  const showDesktop = desktopEntryAvailable && (!isMobile || desktopRunner?.runner?.online || desktopOpen);
+  const showDesktop = desktopEntryAvailable;
 
   const mobileTitle = (
-    <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-1.5">
+    <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-1">
       <BotAvatar bot={displayBot} size={24} thinking={botThinking} className="size-6 shrink-0 text-xs" />
+      {taskKey ? (
+        <Link
+          to="/board/$taskKey"
+          params={{ taskKey }}
+          title={`Open Task Timeline (${taskKey})`}
+          aria-label={`${taskKey}: Open Task Timeline`}
+          className="inline-flex h-6 shrink-0 items-center rounded-dex-row bg-muted px-1.5 font-mono text-dex-micro font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {taskKey}
+        </Link>
+      ) : null}
       <span
         id="page-title"
         title={mobileHeaderTitle}
@@ -615,6 +625,14 @@ function BotPane({
       >
         {mobileHeaderTitle}
       </span>
+      {taskStatus ? (
+        <StatusBadge
+          status={taskStatus.status}
+          label={taskStatus.label}
+          size="sm"
+          className="hidden shrink-0 sm:inline-flex"
+        />
+      ) : null}
     </div>
   );
 
@@ -899,7 +917,8 @@ function BotPane({
           title="Board"
           initialFocus={work.searchRequest !== work.consumedSearchRef.current ? false : undefined}
           finalFocus={railToggle}
-          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) shadow-raised outline-none"
+          instant
+          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) shadow-raised outline-none"
         >
           <SessionRail {...railProps} drawer open={railDrawerOpen} onNavigate={() => changeDrawer(false)} />
         </SideDrawer>

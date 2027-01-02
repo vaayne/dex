@@ -66,7 +66,7 @@ export function DirectoryBrowser({
         aria-label="Directory path"
         placeholder={placeholder ?? (inherited || "Bot workspace")}
         value={value}
-        className="max-sm:h-11 max-sm:text-base"
+        className="max-lg:h-11 max-lg:text-base"
         onChange={(e) => {
           setView(undefined);
           onChange(e.target.value);

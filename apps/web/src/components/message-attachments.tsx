@@ -54,7 +54,7 @@ export function DraftAttachment({
         aria-label={`Remove ${file.name}`}
         disabled={disabled}
         onClick={onRemove}
-        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground max-lg:size-11 pointer-coarse:size-11"
       >
         <X className="size-3.5" />
       </Button>

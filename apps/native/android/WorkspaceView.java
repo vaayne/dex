@@ -33,6 +33,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.webkit.Profile;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
@@ -67,12 +68,15 @@ public final class WorkspaceView extends FrameLayout {
         void hostReset();
         void finished();
         void authRequired();
+        void storageMode(String mode);
     }
 
     private Uri origin;
     private boolean local;
+    private boolean allowSharedFallback;
     private String initialURL;
     private String authToken;
+    private CookieManager cookieManager;
     private Listener events;
     private volatile WebView page;
     private FilePickerFragment filePicker;
@@ -85,6 +89,10 @@ public final class WorkspaceView extends FrameLayout {
     }
 
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
+
+    static String profileNameFor(String target) {
+        return "dex-ws-" + UUID.nameUUIDFromBytes(target.getBytes(StandardCharsets.UTF_8));
+    }
 
     public void setDark(boolean dark) {}
 
@@ -99,6 +107,7 @@ public final class WorkspaceView extends FrameLayout {
                 return;
             }
             local = "local".equals(address);
+            allowSharedFallback = config.optBoolean("allowSharedFallback", false);
             authToken = config.getString("token");
             String base = local ? "https://local.dex.internal" : address;
             origin = Uri.parse(base);
@@ -117,7 +126,45 @@ public final class WorkspaceView extends FrameLayout {
 
     private void mount() {
         if (page != null) return;
-        page = new WebView(getContext());
+        WebView view = new WebView(getContext());
+        CookieManager cookies = null;
+        String mode;
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            String workspace = local ? "local" : origin.toString();
+            String profileName = profileNameFor(workspace);
+            boolean isolated = false;
+            try {
+                WebViewCompat.setProfile(view, profileName);
+                Profile profile = WebViewCompat.getProfile(view);
+                if (profile != null && profileName.equals(profile.getName())) {
+                    cookies = profile.getCookieManager();
+                    isolated = cookies != null;
+                }
+            } catch (RuntimeException | LinkageError unavailable) {
+                isolated = false;
+            }
+            if (!isolated) {
+                // Fail closed when MULTI_PROFILE is advertised but isolation cannot be verified.
+                view.destroy();
+                events.failure();
+                return;
+            }
+            mode = "isolated";
+        } else {
+            if (!allowSharedFallback) {
+                view.destroy();
+                events.failure();
+                return;
+            }
+            cookies = CookieManager.getInstance();
+            mode = "shared";
+        }
+        page = view;
+        cookieManager = cookies;
+        final String storageMode = mode;
+        post(() -> {
+            if (page == view && events != null) events.storageMode(storageMode);
+        });
         // Until the page paints, show the NSGo workspace canvas behind this view.
         page.setBackgroundColor(Color.TRANSPARENT);
         WebSettings prefs = page.getSettings();
@@ -129,7 +176,7 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
         prefs.setUserAgentString(prefs.getUserAgentString() +
             " DexWorkspace/1 DexPlatform/Android DexShell/2 DexArtifactViewer/1 DexTailRemoteRecall/1");
-        CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
+        cookieManager.setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());
         page.addJavascriptInterface(new HostInterface(page), "dexHost");
@@ -139,17 +186,17 @@ public final class WorkspaceView extends FrameLayout {
             page.loadUrl(initialURL);
             return;
         }
-        CookieManager cookies = CookieManager.getInstance();
         String cookie = "dex_session=" + authToken + "; Path=/; HttpOnly; SameSite=Strict" +
             ("https".equals(origin.getScheme()) ? "; Secure" : "");
         WebView mounting = page;
-        cookies.setCookie(origin.toString(), cookie, stored -> {
+        CookieManager targetCookies = cookieManager;
+        targetCookies.setCookie(origin.toString(), cookie, stored -> {
             if (page != mounting) return;
             if (!Boolean.TRUE.equals(stored)) {
                 events.failure();
                 return;
             }
-            cookies.flush();
+            targetCookies.flush();
             mounting.loadUrl(initialURL);
         });
     }
@@ -622,7 +669,7 @@ public final class WorkspaceView extends FrameLayout {
                 } else if (path != null && path.startsWith("/api/") && flushAfterLogin.get()) {
                     // Chromium can defer disk writes past an abrupt app exit. The first
                     // API request with the login cookie means Chromium accepted it.
-                    CookieManager store = CookieManager.getInstance();
+                    CookieManager store = cookieManager != null ? cookieManager : CookieManager.getInstance();
                     if (store.getCookie(req.getUrl().toString()) != null && flushAfterLogin.compareAndSet(true, false)) {
                         store.flush();
                     }

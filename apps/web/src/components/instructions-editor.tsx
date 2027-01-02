@@ -65,7 +65,7 @@ export function InstructionsEditorView({
           variant="ghost"
           aria-label="Discard draft"
           disabled={!dirty || saving}
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="max-lg:min-h-11 pointer-coarse:min-h-11"
           onClick={onDiscard}
         >
           Discard
@@ -76,7 +76,7 @@ export function InstructionsEditorView({
           variant="default"
           aria-label={`Save ${label.toLowerCase()}`}
           disabled={!dirty || saving}
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="max-lg:min-h-11 pointer-coarse:min-h-11"
           onClick={onSave}
         >
           {saving ? <Spinner className="border-primary-foreground/30 border-t-primary-foreground" /> : null}

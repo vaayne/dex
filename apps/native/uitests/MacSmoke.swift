@@ -15,7 +15,7 @@ final class MacSmoke: XCTestCase {
 
         let retry = app.descendants(matching: .any)["Retry"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        XCTAssertFalse(app.webViews.descendants(matching: .any)["Message Dex QA"].firstMatch.exists)
         capture(app, "01-mac-offline")
         FileHandle.standardError.write(Data("DEX_MAC_QA_OFFLINE_CONFIRMED\n".utf8))
 

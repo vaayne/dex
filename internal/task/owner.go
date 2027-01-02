@@ -26,10 +26,10 @@ type Summary struct {
 }
 
 type Filter struct {
-	ProjectID                   string
-	BotID, Status, Source, Keys string
-	IncludeClosed               bool
-	Blocked, InReview           *bool
+	ProjectID                               string
+	BotID, OwnerBotID, Status, Source, Keys string
+	IncludeClosed                           bool
+	Blocked, InReview                       *bool
 }
 
 func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
@@ -60,7 +60,7 @@ func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
 	}
 	tasks, err := q.ListTasks(ctx, sqlc.ListTasksParams{
 		ProjectFilter: f.ProjectID, Keys: keys,
-		BotID: f.BotID, StatusFilter: f.Status, Source: f.Source, IncludeClosed: f.IncludeClosed, InReview: f.InReview,
+		BotID: f.BotID, OwnerBotID: f.OwnerBotID, StatusFilter: f.Status, Source: f.Source, IncludeClosed: f.IncludeClosed, InReview: f.InReview,
 	})
 	if err != nil {
 		return nil, err

@@ -226,7 +226,7 @@ export function TurnOff({
               size="sm"
               variant="secondary"
               disabled={pending}
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="max-lg:min-h-11 pointer-coarse:min-h-11"
               onClick={onCancel}
             >
               Cancel
@@ -235,7 +235,7 @@ export function TurnOff({
               type="button"
               size="sm"
               variant="destructive"
-              className="dex-destructive-solid max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="dex-destructive-solid max-lg:min-h-11 pointer-coarse:min-h-11"
               disabled={pending}
               onClick={onConfirm}
             >
@@ -248,7 +248,7 @@ export function TurnOff({
           ref={triggerRef}
           size="sm"
           variant="secondary"
-          className="text-red max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="text-red max-lg:min-h-11 pointer-coarse:min-h-11"
           onClick={onOpen}
         >
           Turn off {channelInfo[channel].name}

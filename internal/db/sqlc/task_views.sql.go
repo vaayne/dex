@@ -102,13 +102,14 @@ SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
-  AND (CAST(?3 AS TEXT) = '' OR (?3 = 'none' AND t.project_id IS NULL) OR t.project_id = ?3)
-  AND (CAST(?4 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?4)))
-  AND (CAST(?5 AS TEXT) = '' OR t.status = ?5)
-  AND (?6 IS NULL OR (t.status = 'in_review') = CAST(?6 AS INTEGER))
-  AND (CAST(?7 AS TEXT) = '' OR EXISTS (
+  AND (CAST(?3 AS TEXT) = '' OR (CASE WHEN t.project_id IS NOT NULL THEN 'coordinator' ELSE coalesce(t.owner_bot_id, t.assignee_bot_id) END) = ?3)
+  AND (CAST(?4 AS TEXT) = '' OR (?4 = 'none' AND t.project_id IS NULL) OR t.project_id = ?4)
+  AND (CAST(?5 AS TEXT) = '' OR t.number IN (SELECT value FROM json_each(?5)))
+  AND (CAST(?6 AS TEXT) = '' OR t.status = ?6)
+  AND (?7 IS NULL OR (t.status = 'in_review') = CAST(?7 AS INTEGER))
+  AND (CAST(?8 AS TEXT) = '' OR EXISTS (
     SELECT 1 FROM task_objects o WHERE o.task_id = t.id
-    AND (o.namespace = ?7 OR instr(o.namespace, ?7 || '/') = 1)
+    AND (o.namespace = ?8 OR instr(o.namespace, ?8 || '/') = 1)
   ))
 ORDER BY t.updated_at DESC, t.id DESC
 `
@@ -116,6 +117,7 @@ ORDER BY t.updated_at DESC, t.id DESC
 type ListTasksParams struct {
 	IncludeClosed any    `json:"include_closed"`
 	BotID         string `json:"bot_id"`
+	OwnerBotID    string `json:"owner_bot_id"`
 	ProjectFilter string `json:"project_filter"`
 	Keys          string `json:"keys"`
 	StatusFilter  string `json:"status_filter"`
@@ -132,6 +134,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 	rows, err := q.db.QueryContext(ctx, listTasks,
 		arg.IncludeClosed,
 		arg.BotID,
+		arg.OwnerBotID,
 		arg.ProjectFilter,
 		arg.Keys,
 		arg.StatusFilter,
@@ -223,7 +226,7 @@ task_deliveries AS (
   )
   WHERE rn = 1
 )
-SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, a.name AS bot_name, t.updated_at,
+SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, t.owner_bot_id, a.name AS bot_name, t.updated_at,
   t.responsible_session_id, t.created_at, t.attention_reason,
   CAST(coalesce(pi.running_at, 0) AS INTEGER) AS running_at,
   CAST(coalesce(pi.queued_at, 0) AS INTEGER) AS queued_at,
@@ -269,6 +272,7 @@ type ListWorkTasksRow struct {
 	Title                string         `json:"title"`
 	Status               string         `json:"status"`
 	AssigneeBotID        string         `json:"assignee_bot_id"`
+	OwnerBotID           sql.NullString `json:"owner_bot_id"`
 	BotName              string         `json:"bot_name"`
 	UpdatedAt            int64          `json:"updated_at"`
 	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
@@ -301,6 +305,7 @@ func (q *Queries) ListWorkTasks(ctx context.Context, arg ListWorkTasksParams) ([
 			&i.Title,
 			&i.Status,
 			&i.AssigneeBotID,
+			&i.OwnerBotID,
 			&i.BotName,
 			&i.UpdatedAt,
 			&i.ResponsibleSessionID,

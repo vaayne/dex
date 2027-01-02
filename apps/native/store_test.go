@@ -164,12 +164,16 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	// When the saved token stops working, the app returns to native sign-in.
 	rotated.Store(true)
 	remote.CloseClientConnections()
-	native.WaitFor("id:server-token", 15*time.Second)
-	if native.Exists("id:dex-workspace") || native.Badge != 0 || native.Find("id:server-address").Text != remote.URL {
-		t.Fatal("expiry must close the workspace, clear the badge, and retain the server address")
+	native.WaitFor("id:workspace-connect-shell", 15*time.Second)
+	native.WaitUntil(10*time.Second, func() bool {
+		return readShellState(t, native, "workspace-connect-shell").NeedTokenTarget == remote.URL
+	})
+	state := readShellState(t, native, "workspace-connect-shell")
+	if native.Exists("id:dex-workspace") || native.Badge != 0 || state.DefaultAddress != remote.URL {
+		t.Fatalf("expiry must close the workspace, clear the badge, and retain the server address: badge=%d state=%+v", native.Badge, state)
 	}
-	if !native.Find("id:server-token").Input.Masked {
-		t.Fatal("the native token field must mask the credential")
+	if strings.Contains(native.FindMounted("id:workspace-connect-shell").NativeProps["state"].(string), token) {
+		t.Fatal("the expired token must not appear in shell state")
 	}
 }
 

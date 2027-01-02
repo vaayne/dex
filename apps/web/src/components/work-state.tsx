@@ -59,6 +59,19 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;
 }
 
+function scrollAncestor(node: HTMLElement | null): HTMLElement | null {
+  let cursor = node?.parentElement ?? null;
+
+  while (cursor) {
+    const { overflowY } = getComputedStyle(cursor);
+
+    if (overflowY === "auto" || overflowY === "scroll") return cursor;
+    cursor = cursor.parentElement;
+  }
+
+  return null;
+}
+
 // Restore list scroll positions across navigation and resize transitions once content height settles.
 export function useListScroll(key?: string) {
   const positions = useContext(WorkContext)?.listScroll;
@@ -66,7 +79,7 @@ export function useListScroll(key?: string) {
 
   useLayoutEffect(() => {
     const list = content.current;
-    const pane = list?.parentElement;
+    const pane = scrollAncestor(list);
 
     if (!key || !positions || !pane || !list) return;
 
@@ -118,6 +131,8 @@ export function useWorkQuery(enabled: boolean) {
   const { filter } = useContext(WorkContext)!;
   const chatBot = filter.bot;
   const { query, pins, limit, unreadOnly } = filter;
+  const projectFilter = chatBot.startsWith("project:") ? chatBot.slice("project:".length) : undefined;
+  const ownerBotId = !projectFilter && chatBot ? chatBot : undefined;
   const [search, setSearch] = useState(query.trim());
 
   useEffect(() => {
@@ -128,7 +143,8 @@ export function useWorkQuery(enabled: boolean) {
 
   const options = listWorkSessionsOptions({
     query: {
-      botId: chatBot || undefined,
+      ownerBotId,
+      projectId: projectFilter,
       q: search || undefined,
       pins: pins.join(",") || undefined,
       limit: search ? undefined : limit,

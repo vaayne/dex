@@ -349,7 +349,8 @@ test("multi-level Back preserves Projects -> Project Main -> Board -> Task and d
   await screen.getByRole("button", /^Show sidebar/).click();
   await screen
     .getByRole("dialog", "Navigation")
-    .getByRole("link", /^Board/)
+    .getByRole("navigation", "Workspace")
+    .getByRole("link", "Board", { exact: true })
     .click();
   await expect(browser).toHaveURL(`/board?project=${project.id}`);
 

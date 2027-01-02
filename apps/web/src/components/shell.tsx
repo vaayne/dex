@@ -39,7 +39,7 @@ import {
   useNativeOverlayCount,
   useNativeBackOverlay,
 } from "../lib/native-host";
-import { putMainSessionDraft } from "../lib/session-draft";
+import { putMainSessionDraft, putSessionDraft } from "../lib/session-draft";
 import { ShellContext } from "./page";
 import { CreateProjectDialog } from "./project-nav";
 import { Sidebar, sidebarWidth } from "./sidebar";
@@ -475,11 +475,18 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
 
+  const receiveSessionDraft = useEffectEvent(
+    (payload: { botId: string; sessionId: number; draft: string }) => {
+      putSessionDraft(payload.botId, payload.sessionId, payload.draft);
+    },
+  );
+
   useEffect(() => {
     if (thinShell)
       return listenToThinShell((href) => void router.navigate({ href, replace: true }), {
         onBack: receiveBack,
         onShare: receiveShare,
+        onSessionDraft: receiveSessionDraft,
         onCommand: receiveCommand,
         onReady: () => {
           resendBadge();
@@ -647,9 +654,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       </div>
       <Dialog open={isMobile && menu} onOpenChange={setMenu}>
         <DialogContent
+          instant
           showCloseButton={false}
           aria-label="Navigation"
-          className="dex-nav-drawer fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[min(320px,85vw)] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
+          className="dex-nav-drawer fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[min(320px,85vw)] translate-x-0 translate-y-0 flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
         >
           <Sidebar
             path={path}

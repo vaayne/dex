@@ -185,7 +185,7 @@ export function ChannelList({
             variant="secondary"
             size="sm"
             disabled={create.isPending}
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="max-lg:min-h-11 pointer-coarse:min-h-11"
             onClick={() => create.mutate({ body: { platform, target: owner } })}
           >
             Add {channelInfo[platform].name}
@@ -217,7 +217,7 @@ export function ChannelList({
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                      className="max-lg:min-h-11 pointer-coarse:min-h-11"
                       onClick={() => onOpenChannel(c.id, accountLabel(c))}
                     >
                       Manage {accountLabel(c)}
@@ -247,7 +247,7 @@ export function ChannelList({
                       variant="secondary"
                       size="sm"
                       disabled={target.isPending}
-                      className="shrink-0 max-sm:min-h-11 pointer-coarse:min-h-11"
+                      className="shrink-0 max-lg:min-h-11 pointer-coarse:min-h-11"
                       onClick={() =>
                         target.mutate({
                           path: { channelId: c.id },

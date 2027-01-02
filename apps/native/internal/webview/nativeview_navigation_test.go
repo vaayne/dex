@@ -90,7 +90,7 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 	events := make(chan string, 8)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(inside.URL)
-		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), func(event string, _ any) {
+		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), true, func(event string, _ any) {
 			if event != "hostReset" {
 				events <- event
 			}
@@ -189,7 +189,7 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 	onMain(func() {
 		origin, _ := dexParseOrigin(server.URL)
 		var err error
-		page, err = makeDexAppleWebView(origin, uuid.Nil(), func(name string, value any) {
+		page, err = makeDexAppleWebView(origin, uuid.Nil(), true, func(name string, value any) {
 			if name == "hostMessage" {
 				events <- value.(string)
 			} else if name != "finished" {
@@ -283,7 +283,7 @@ func TestMacWebViewOpenPanelDeliversSelectedFile(t *testing.T) {
 	onMain(func() {
 		origin, _ := dexParseOrigin(server.URL)
 		var err error
-		page, err = makeDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
+		page, err = makeDexAppleWebView(origin, uuid.Nil(), true, func(name string, data any) {
 			switch name {
 			case "hostMessage":
 				events <- data.(string)
@@ -392,7 +392,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	webReady := make(chan string, 4)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(bridge.AppleOrigin)
-		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), func(event string, data any) {
+		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), true, func(event string, data any) {
 			switch event {
 			case "localMessage", "localStatic":
 				local.HandleMessage(ctx, data.(string), event == "localStatic", func(command string, value any) {
@@ -628,7 +628,7 @@ func TestUserBootstrapsIsolatedWebKitSignInAndForgetsIt(t *testing.T) {
 				view.close()
 			}
 			origin, _ := dexParseOrigin(originURL)
-			view, err = makeDexAppleWebView(origin, dexStoreID(originURL), func(event string, _ any) {
+			view, err = makeDexAppleWebView(origin, dexStoreID(originURL), true, func(event string, _ any) {
 				if event != "hostReset" {
 					events <- event
 				}

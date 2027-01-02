@@ -285,10 +285,113 @@ export type WorkRow = ReturnType<typeof workRow>;
 
 export type WorkBranchView = {
   root: WorkRow;
-  children: WorkRow[];
+  children: WorkBranchView[];
   unreadItems: WorkUnread[];
   hasUnread: boolean;
+  hasNeeds: boolean;
+  hasActive: boolean;
+  descendantCount: number;
 };
+
+function buildBranchTree(
+  rootRow: WorkRow,
+  flatRows: WorkRow[],
+  unreadByKey: Map<string, WorkUnread>,
+): WorkBranchView {
+  type MutableNode = {
+    row: WorkRow;
+    children: MutableNode[];
+    parent: MutableNode | null;
+  };
+
+  const rootNode: MutableNode = { row: rootRow, children: [], parent: null };
+  const childNodes: MutableNode[] = flatRows.map((row) => ({ row, children: [], parent: null }));
+  const byBotSession = new Map<string, MutableNode>();
+  const bySessionId = new Map<number, MutableNode[]>();
+
+  if (rootRow.session) {
+    byBotSession.set(`${rootRow.bot.id}:${rootRow.session.id}`, rootNode);
+    bySessionId.set(rootRow.session.id, [rootNode]);
+  }
+
+  for (const node of childNodes) {
+    if (!node.row.session) continue;
+
+    byBotSession.set(`${node.row.bot.id}:${node.row.session.id}`, node);
+    const list = bySessionId.get(node.row.session.id);
+
+    if (list) list.push(node);
+    else bySessionId.set(node.row.session.id, [node]);
+  }
+
+  // Guard against cycles when cross-Bot Session IDs collide (O(depth) walk per node).
+  const hasAncestor = (candidate: MutableNode, target: MutableNode) => {
+    let cursor: MutableNode | null = candidate;
+
+    while (cursor) {
+      if (cursor === target) return true;
+      cursor = cursor.parent;
+    }
+
+    return false;
+  };
+
+  for (const node of childNodes) {
+    const parentId = node.row.session?.parentId;
+    let parent: MutableNode | undefined;
+
+    if (parentId) {
+      const sameBot = byBotSession.get(`${node.row.bot.id}:${parentId}`);
+
+      if (sameBot && sameBot !== node && !hasAncestor(sameBot, node)) {
+        parent = sameBot;
+      } else {
+        const candidates = bySessionId.get(parentId) ?? [];
+
+        parent = candidates.find((candidate) => candidate !== node && !hasAncestor(candidate, node));
+      }
+    }
+
+    const target = parent ?? rootNode;
+    node.parent = target;
+    target.children.push(node);
+  }
+
+  const freeze = (node: MutableNode): WorkBranchView => {
+    const children = node.children.map(freeze);
+    const unreadItems: WorkUnread[] = [];
+
+    if (node.row.session) {
+      const ownUnread = unreadByKey.get(`${node.row.bot.id}:${node.row.session.id}`);
+
+      if (ownUnread) unreadItems.push(ownUnread);
+    }
+
+    for (const child of children) {
+      unreadItems.push(...child.unreadItems);
+    }
+
+    const hasUnread = node.row.unread || children.some((child) => child.hasUnread);
+    const hasNeeds = node.row.needs || children.some((child) => child.hasNeeds);
+    const hasActive = node.row.active || children.some((child) => child.hasActive);
+
+    const descendantCount = children.reduce((total, child) => total + 1 + child.descendantCount, 0);
+
+    return { root: node.row, children, unreadItems, hasUnread, hasNeeds, hasActive, descendantCount };
+  };
+
+  return freeze(rootNode);
+}
+
+function collectBranchUnreadResults(branch: WorkBranchView): string[] {
+  const own = branch.root.results.filter((result) => !result.read).map((result) => result.runId);
+
+  for (const child of branch.children) {
+    own.push(...collectBranchUnreadResults(child));
+  }
+
+  return own;
+}
 
 export function workView(bots: WorkBot[], page: WorkPage | undefined, now: number) {
   const owners = new Map(bots.map((bot) => [bot.id, bot]));
@@ -312,19 +415,8 @@ export function workView(bots: WorkBot[], page: WorkPage | undefined, now: numbe
       });
 
       const rootRow = row(root, owner);
-      const unreadItems: WorkUnread[] = [];
 
-      for (const candidate of [rootRow, ...rows]) {
-        const match = candidate.session
-          ? unreadByKey.get(`${candidate.bot.id}:${candidate.session.id}`)
-          : undefined;
-
-        if (match) unreadItems.push(match);
-      }
-
-      const hasUnread = rootRow.unread || rows.some((child) => child.unread);
-
-      return [{ root: rootRow, children: rows, unreadItems, hasUnread }];
+      return [buildBranchTree(rootRow, rows, unreadByKey)];
     });
   }
 
@@ -345,13 +437,7 @@ export function workView(bots: WorkBot[], page: WorkPage | undefined, now: numbe
     .slice(0, 9)
     .map((branch) => branch.root);
 
-  const unreadResults = Object.values(groups).flatMap((group) =>
-    group.flatMap(({ root, children }) =>
-      [root, ...children].flatMap(({ results }) =>
-        results.filter((result) => !result.read).map((result) => result.runId),
-      ),
-    ),
-  );
+  const unreadResults = Object.values(groups).flatMap((group) => group.flatMap(collectBranchUnreadResults));
 
   return {
     groups,

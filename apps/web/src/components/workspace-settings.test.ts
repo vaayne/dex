@@ -5,10 +5,16 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { NavigationContext, useNavigationModel } from "../lib/navigation-model";
 import { Sidebar } from "./sidebar";
-import { applyNativeShellClass, isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
-import { getWorkspaceInfo, WorkspaceSettings } from "./workspace-settings";
+import {
+  applyNativeShellClass,
+  isLocalNativeWorkspace,
+  isNativeMac,
+  isNativeMobile,
+  isNativeWorkspace,
+} from "../lib/native-host";
+import { WorkspaceSettings } from "./workspace-settings";
 
-const nativeUA = "Mozilla/5.0 DexWorkspace/1";
+const nativeUA = "Mozilla/5.0 DexWorkspace/1 DexShell/2";
 const settingsHref = 'href="dex-workspace://settings"';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -38,7 +44,7 @@ test.each([
 test("recognizes a local Apple workspace even when the custom scheme has an opaque origin", () => {
   vi.stubGlobal("navigator", { userAgent: `${nativeUA} DexPlatform/macOS` });
   vi.stubGlobal("window", { location: new URL("dex-local://workspace/") });
-  expect(getWorkspaceInfo()?.isLocal).toBe(true);
+  expect(isLocalNativeWorkspace("dex-local://workspace", `${nativeUA} DexPlatform/macOS`)).toBe(true);
 });
 
 test("applies native shell styles only when the user agent has the native token", () => {
@@ -57,13 +63,14 @@ test("applies native shell styles only when the user agent has the native token"
       },
     },
   });
-  vi.stubGlobal("navigator", { userAgent: nativeUA });
-
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWorkspace/1" });
   expect(applyNativeShellClass()).toBe(true);
   expect(classes).toEqual(new Set(["dark", "dex-native"]));
 
   for (const platform of ["iOS", "Android"]) {
-    expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/${platform}`)).toBe(true);
+    expect(
+      applyNativeShellClass(document.documentElement, `Mozilla/5.0 DexWorkspace/1 DexPlatform/${platform}`),
+    ).toBe(true);
     expect(classes).toEqual(new Set(["dark", "dex-native"]));
   }
 
@@ -145,9 +152,8 @@ test.each([
   expect(sidebar).toContain(settingsHref);
   const workspaceNavigation = sidebar.indexOf('<nav aria-label="Workspace"');
   expect(workspaceNavigation).toBeGreaterThan(-1);
-  const endOfNavigation = sidebar.indexOf("</nav>", workspaceNavigation);
-  expect(endOfNavigation).toBeGreaterThan(workspaceNavigation);
-  expect(sidebar.indexOf(settingsHref)).toBeGreaterThan(endOfNavigation);
+  // Workspace switching now lives in the unified brand header above Workspace nav.
+  expect(sidebar.indexOf(settingsHref)).toBeLessThan(workspaceNavigation);
 });
 
 test.each([

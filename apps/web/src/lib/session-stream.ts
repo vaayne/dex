@@ -69,7 +69,7 @@ function liveWindowItems(state: SessionState): Item[] {
 }
 
 // A reconnect replaces live items with a snapshot and keeps the loaded history prefix.
-export function useSessionStream(sessionId: number, knownMain = false) {
+export function useSessionStream(sessionId: number, knownMain = false, enabled = true) {
   const botId = useBotId();
   const queryClient = useQueryClient();
   const session = useQuery(sessionDetailOptions(botId, sessionId, queryClient));
@@ -100,13 +100,25 @@ export function useSessionStream(sessionId: number, knownMain = false) {
 
   // Main already has an authorized session ID. Non-main sessions must wait for confirmed detail
   // (not list placeholderData) before opening SSE.
-  const canConnect = knownMain || (session.isSuccess && !session.isPlaceholderData);
+  const canConnect = enabled && (knownMain || (session.isSuccess && !session.isPlaceholderData));
+  const [wasConnected, setWasConnected] = useState(canConnect);
+
+  if (wasConnected !== canConnect) {
+    setWasConnected(canConnect);
+
+    if (!canConnect) {
+      // Clear stale live state on pause so re-showing stays disabled until a fresh snapshot arrives.
+      setConnection("connecting");
+      setState((previous) => (previous.runTarget ? { ...previous, runTarget: undefined } : previous));
+    }
+  }
 
   useEffect(() => {
     hasSnapshot.current = false;
     snapshotEpoch.current = -1;
 
     if (!canConnect) return;
+
     let source: EventSource;
     let snapshotSeen = false;
     let firstSnapshotForConnection = true;

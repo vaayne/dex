@@ -138,7 +138,7 @@ test.each(["Android", "iOS"])(
     expect(html).toContain('aria-label="Settings pages"');
     expect(html).toContain("Appearance");
     expect(html).toContain("Switch workspace");
-    expect(html).toMatch(/hidden lg:block[\s\S]*Wide reading width/);
+    expect(html).toContain("Wide reading width");
   },
 );
 

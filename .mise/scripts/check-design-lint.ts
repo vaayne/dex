@@ -328,12 +328,28 @@ function checkWebFile(file, text) {
   }
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const addAt = (node) => atLine(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
-  const hostReader = ["lib/native-host.ts", "components/shell.tsx", "components/workspace-settings.tsx"]
-    .some((path) => file === `apps/web/src/${path}`);
+  const hostReader = [
+    "lib/native-host.ts",
+    "lib/session.ts",
+    "lib/session-stream.ts",
+    "components/shell.tsx",
+    "components/workspace-settings.tsx",
+    "routes/quick-ask.tsx",
+    "main.tsx",
+  ].some((path) => file === `apps/web/src/${path}`);
   function visit(node) {
     if (!hostReader && ts.isImportDeclaration(node) && /\/native-host$/.test(node.moduleSpecifier.text)) {
       const imports = node.importClause?.namedBindings;
-      const restricted = ["hostPlatform", "isNativeMac", "isNativeMobile", "hostCapabilities"];
+      const restricted = [
+        "hostPlatform",
+        "isNativeMac",
+        "isNativeMobile",
+        "isNativeWorkspace",
+        "isNativeThinShell",
+        "hasNativeBridge",
+        "nativePlatformLabel",
+        "hostCapabilities",
+      ];
       if (imports && (ts.isNamespaceImport(imports) ||
         imports.elements.some((item) => restricted.includes((item.propertyName ?? item.name).text))))
         addAt(node)("host-capabilities", "platform or shell details outside shell code", "use useHostFeatures()");
@@ -423,9 +439,15 @@ const selfTestCases: ["native" | "web" | "css", string, boolean, string?][] = [
   // [mode, code, shouldFail]
   ["web", 'import { hostPlatform as platform } from "../lib/native-host"', true],
   ["web", 'import { hostCapabilities } from "../lib/native-host"', true],
+  ["web", 'import { isNativeWorkspace } from "../lib/native-host"', true],
+  ["web", 'import { isNativeMac } from "../lib/native-host"', true],
+  ["web", 'import { isNativeMobile } from "../lib/native-host"', true],
+  ["web", 'import { hasNativeBridge } from "../lib/native-host"', true],
+  ["web", 'import { nativePlatformLabel } from "../lib/native-host"', true],
   ["web", 'import * as host from "../lib/native-host"', true],
   ["web", 'import { useHostFeatures } from "../lib/native-host"', false],
   ["web", 'import { hostCapabilities } from "../lib/native-host"', false, "apps/web/src/components/shell.tsx"],
+  ["web", 'import { isNativeThinShell } from "../lib/native-host"', false, "apps/web/src/routes/quick-ask.tsx"],
   ["web", `<p className="text-[13px]">x</p>`, true],
   ["web", `<p className="text-[15px]">x</p>`, true],
   ["web", `<p className="text-sm text-dex-body">x</p>`, false],

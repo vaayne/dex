@@ -115,18 +115,24 @@ rail title bar so resizing never changes query scope or overflows at `280px`
 width. The left navigation shows the Board attention count whenever the right
 rail is not docked.
 
-The server returns the Chat rail list from `GET /api/work/sessions`. A Task
-shares a row with its delivery Session, related Automation results, and
-expandable child Sessions in the Chat rail. Main appears when it has an open
-question. Failed Automation runs stay in Needs you until handled. Recent shows
-five roots by default. Show more requests a larger prefix of the same ordering.
-Search includes older history. Mark this page as read writes the Session
-versions returned in that page, and uses the Automation result read endpoint
-for run IDs. Reading leaves pending questions, reviews, and failed runs open
-for action. In the Chat rail, clicking a Task always opens `/board/$taskKey`
-regardless of status; Task rows with a Session also expose a secondary shortcut
-directly to `/b/$botId/s/$sessionId`. Standalone Sessions open
-`/b/$botId/s/$sessionId`.
+The server returns the Chat rail list from `GET /api/work/sessions` using a
+flat pre-order `WorkBranch.children` array for wire compatibility. The Web
+client reconstructs the full multi-level tree (`Task → Delivery → Child →
+Grandchild`, `Standalone → Child → Grandchild`, including cross-Bot chains) per
+branch via `session.parentId` with an ancestor-chain cycle guard. Each level expands/collapses
+independently, visual indentation caps at depth 3 (with `↳` markers beyond),
+search keeps matching ancestors expanded, and collapsed rows surface descendant
+counts plus unread/needs/running indicators. Both the right Board rail and the
+full `/board` page apply Option 1 owner filtering (`ownerBotId` for Bots and
+`projectId` for Projects): the right Board rail combines both inside the shared
+`Filter Board by Bot` dropdown (`<optgroup label="Projects">`), while the full
+`/board` page keeps separate Project and Bot Owner dropdowns (matching
+task-linked questions, results, and `taskAttention` by `taskKey` rather than
+executor `botId`). Neither changes persistent ownership, ACLs, acceptance, or
+notifications. The workspace brand header acts as the single
+workspace switcher when `useHostFeatures().switchWorkspace` is enabled, and
+both desktop sidebar and mobile drawer share the same stacked Quota + Settings
+footer.
 
 Use `⌘J` to focus Board search and `⌘⌥B` to toggle the rail or drawer. Use
 `⌘⌥1`–`⌘⌥9` to open Board roots in display order. Use `⌘[` and `⌘]`

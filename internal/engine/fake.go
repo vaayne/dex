@@ -182,6 +182,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 		case "report-series":
 			return fakeReportSeries(t, text)
 		case "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet":
+			text = fakeWithoutTask(text)
 			_, afterSearch := last.(ai.ToolResultMessage)
 			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName != "tool_search" {
 				if m.ID == "spawn-quiet" && !result.IsError {

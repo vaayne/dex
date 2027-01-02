@@ -28,10 +28,20 @@ type HostMessage =
       recall?: boolean;
     }
   | { op: "tailRemoteExternal"; url: string }
-  | { op: "ready"; embedded: false }
+  | { op: "ready"; embedded: false; surface?: "workspace" | "quick-ask" }
   | { op: "canGoBack"; canGoBack: boolean }
   | { op: "authRequired" }
   | { op: "unready" }
+  | { op: "hideQuickAsk" }
+  | { op: "openMain"; kind: "board" }
+  | { op: "openMain"; kind: "bot"; botId: string }
+  | { op: "openMain"; kind: "session"; botId: string; sessionId: number; draft?: string }
+  | { op: "openMain"; kind: "task"; taskKey: string }
+  | { op: "openMain"; kind: "artifact"; artifactId: string; version?: number }
+  | { op: "openMain"; kind: "providers" }
+  | { op: "openMain"; kind: "runners" }
+  | { op: "openMain"; kind: "bot-settings"; botId: string; section?: "channels" }
+  | { op: "openMain"; kind: "sessions"; botId: string }
   | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
   | { op: "checkAppUpdates" }
@@ -57,6 +67,7 @@ const optionalLabel = z.string().min(1).optional().catch(undefined);
 const appInfoSchema = z.object({
   version: z.string(),
   build: optionalLabel,
+  platform: optionalLabel,
   managed: z.enum(["self", "page", "store", "development", "channel", "unavailable"]),
   store: optionalLabel,
   available: optionalLabel,
@@ -196,6 +207,21 @@ export function supportsNativeTailRemoteRecall(userAgent?: string): boolean {
 
 export const ArtifactPreviewVisibility = createContext(true);
 
+export type QuickAskHandoff = {
+  openBot: (botId: string) => void;
+  openSession: (botId: string, sessionId: number, draft?: string) => void;
+  openTask: (taskKey: string) => void;
+  openArtifact: (artifactId: string, version?: number) => void;
+  openBoard: () => void;
+  openProviders: () => void;
+  openRunners: () => void;
+  openBotSettings: (botId: string, section?: "channels") => void;
+  openSessions: (botId: string) => void;
+  openHref: (rawHref: string) => boolean;
+};
+
+export const QuickAskHandoffContext = createContext<QuickAskHandoff | null>(null);
+
 const artifactVersionPath =
   "/api/artifacts/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/versions/([1-9]\\d*)";
 
@@ -265,7 +291,7 @@ export function handoffNativeArtifactLink(href: string): boolean {
 
 export function isLocalNativeWorkspace(origin?: string, userAgent?: string): boolean {
   if (!isNativeWorkspace(userAgent)) return false;
-  const location = globalThis.location;
+  const location = globalThis.window?.location ?? globalThis.location;
   const currentOrigin = origin ?? location?.origin;
 
   return (
@@ -427,6 +453,12 @@ const features = z.object({
   directDesktopExternal: z.boolean(),
   htmlPreview: z.boolean(),
   artifactViewer: z.boolean(),
+  switchWorkspace: z.boolean().optional(),
+  localWorkspace: z.boolean().optional(),
+  embeddedDesktopViewer: z.boolean().optional(),
+  tailRemoteRecall: z.boolean().optional(),
+  nativeArtifactDownload: z.boolean().optional(),
+  nativeOAuth: z.boolean().optional(),
 });
 
 export const hostCapabilitiesSchema = features.extend({
@@ -434,9 +466,21 @@ export const hostCapabilitiesSchema = features.extend({
   dynamicType: z.number().positive(),
 });
 
-type HostFeatures = z.infer<typeof features>;
+type HostFeatures = {
+  revealArtifact: boolean;
+  sameDeviceDesktop: boolean;
+  directDesktopExternal: boolean;
+  htmlPreview: boolean;
+  artifactViewer: boolean;
+  switchWorkspace: boolean;
+  localWorkspace: boolean;
+  embeddedDesktopViewer: boolean;
+  tailRemoteRecall: boolean;
+  nativeArtifactDownload: boolean;
+  nativeOAuth: boolean;
+};
 
-type NativeCapabilities = z.infer<typeof hostCapabilitiesSchema>;
+type NativeCapabilities = Omit<z.infer<typeof hostCapabilitiesSchema>, keyof HostFeatures> & HostFeatures;
 
 export type HostCapabilities = NativeCapabilities & {
   safeArea: { top: number; right: number; bottom: number; left: number };
@@ -447,6 +491,12 @@ let injected: HostCapabilities | undefined;
 const readCapabilities = () => injected;
 let nativeKeyboardHeight = 0;
 const readKeyboardHeight = () => nativeKeyboardHeight;
+let quickAskVisible = true;
+const readQuickAskVisible = () => quickAskVisible;
+
+export function useQuickAskVisible(): boolean {
+  return useSyncExternalStore(subscribeToHost, readQuickAskVisible, readQuickAskVisible);
+}
 
 export function useNativeKeyboardHeight() {
   return useSyncExternalStore(subscribeToHost, readKeyboardHeight, readKeyboardHeight);
@@ -460,13 +510,33 @@ export function useHostFeatures(): HostFeatures {
   return useHostCapabilities();
 }
 
+function defaultHostFeatures(): HostFeatures {
+  const platform = hostPlatform();
+  const bridge = hasNativeBridge();
+  const tokens = agentTokens();
+  const local = isLocalNativeWorkspace();
+  const localMac = platform === "macos" && local;
+
+  return {
+    revealArtifact: localMac,
+    sameDeviceDesktop: localMac,
+    directDesktopExternal: platform === "android",
+    htmlPreview:
+      bridge && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
+    artifactViewer: bridge && tokens.includes("DexArtifactViewer/1"),
+    switchWorkspace: bridge,
+    localWorkspace: local,
+    embeddedDesktopViewer: bridge && (platform === "macos" || platform === "ios" || platform === "android"),
+    tailRemoteRecall: bridge && tokens.includes("DexTailRemoteRecall/1"),
+    nativeArtifactDownload: bridge,
+    nativeOAuth: nativeOAuthSupported,
+  };
+}
+
 export function hostCapabilities(): HostCapabilities {
   if (injected) return injected;
 
   const platform = hostPlatform();
-  const bridge = hasNativeBridge();
-  const tokens = agentTokens();
-  const localMac = platform === "macos" && isLocalNativeWorkspace();
 
   const touch =
     isNativeMobile() || (platform === "web" && !!globalThis.matchMedia?.("(pointer: coarse)").matches);
@@ -477,12 +547,7 @@ export function hostCapabilities(): HostCapabilities {
     Number.parseFloat(style?.getPropertyValue(`--dex-browser-${edge}`) ?? "") || 0;
 
   return {
-    revealArtifact: localMac,
-    sameDeviceDesktop: localMac,
-    directDesktopExternal: platform === "android",
-    htmlPreview:
-      bridge && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
-    artifactViewer: bridge && tokens.includes("DexArtifactViewer/1"),
+    ...defaultHostFeatures(),
     touch,
     safeArea: { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") },
     dynamicType: 1,
@@ -515,8 +580,17 @@ function geometry(event: Event) {
   const next = hostCapabilitiesSchema.safeParse(event.detail);
 
   if (next.success) {
+    const defaults = defaultHostFeatures();
+
     injected = {
+      ...defaults,
       ...next.data,
+      switchWorkspace: next.data.switchWorkspace ?? defaults.switchWorkspace,
+      localWorkspace: next.data.localWorkspace ?? defaults.localWorkspace,
+      embeddedDesktopViewer: next.data.embeddedDesktopViewer ?? defaults.embeddedDesktopViewer,
+      tailRemoteRecall: next.data.tailRemoteRecall ?? defaults.tailRemoteRecall,
+      nativeArtifactDownload: next.data.nativeArtifactDownload ?? defaults.nativeArtifactDownload,
+      nativeOAuth: next.data.nativeOAuth ?? defaults.nativeOAuth,
       safeArea: { top, right, bottom, left },
       keyboardHeight: keyboard,
     };
@@ -577,16 +651,24 @@ function nativeDetail<T>(schema: z.ZodType<T>, accept: (value: T) => void) {
 }
 
 type ThinShellHandlers = {
+  surface?: "workspace" | "quick-ask";
   onShare?: (share: NativeShare) => void;
+  onSessionDraft?: (payload: { botId: string; sessionId: number; draft: string }) => void;
   onBack?: () => void;
   onReady?: () => void;
   onCommand?: (command: NativeCommand) => void;
 };
 
+const sessionDraftPayloadSchema = z.object({
+  botId: z.string().regex(/^[\w-]+$/),
+  sessionId: z.number().int().positive(),
+  draft: z.string(),
+});
+
 export function listenToThinShell(navigate: (href: string) => void, handlers: ThinShellHandlers = {}) {
   const events = new AbortController();
   const { signal } = events;
-  const open = nativeDetail(z.string().regex(/^\/(?!\/)[^\\#]+$/), navigate);
+  const open = nativeDetail(z.string().regex(/^\/(?!\/)(?:[^\\#]+|b\/[\w-]+\/bot#channels)$/), navigate);
 
   function receive(event: Event) {
     const draft = event instanceof CustomEvent && decodeNativeShare(event.detail);
@@ -594,12 +676,26 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
     if (draft) handlers.onShare?.(draft);
   }
 
+  const sessionDraft = nativeDetail(sessionDraftPayloadSchema, (payload) => {
+    handlers.onSessionDraft?.(payload);
+  });
+
   const oauth = nativeDetail(z.literal(true), () => {
     nativeOAuthSupported = true;
+    notifyHostListeners();
+  });
+
+  const quickAskVisibility = nativeDetail(z.boolean(), (visible) => {
+    if (quickAskVisible !== visible) {
+      quickAskVisible = visible;
+      notifyHostListeners();
+    }
   });
 
   window.addEventListener("dex-native-navigate", open, { signal });
   window.addEventListener("dex-native-share", receive, { signal });
+  window.addEventListener("dex-native-open-session-draft", sessionDraft, { signal });
+  window.addEventListener("dex-native-quick-ask-visible", quickAskVisibility, { signal });
   window.addEventListener("dex-native-oauth", oauth, { signal });
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult, { signal });
   window.addEventListener("dex-native-geometry", geometry, { signal });
@@ -615,9 +711,15 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
     window.addEventListener("dex-native-window-focus", focus, { signal });
   }
 
+  const surface = handlers.surface ?? "workspace";
+
   function ready() {
     clearGeometry();
-    postNativeHost({ op: "ready", embedded: false });
+    postNativeHost(
+      surface === "quick-ask"
+        ? { op: "ready", embedded: false, surface: "quick-ask" }
+        : { op: "ready", embedded: false },
+    );
     handlers.onReady?.();
   }
 
@@ -643,6 +745,7 @@ export function listenToThinShell(navigate: (href: string) => void, handlers: Th
 
     if (globalThis.document) delete document.documentElement.dataset.windowFocused;
     nativeAppInfo = null;
+    quickAskVisible = true;
     clearGeometry();
     clearNativeOAuth();
     postNativeHost({ op: "unready" });

@@ -7,6 +7,14 @@ export default defineConfig({
   // SAFETY: react and tailwindcss each return a plugin array, which the config flattens.
   // vite-plus 1.3.0 types the nested array too deeply for TypeScript 6 to compare.
   plugins: [react(), tailwindcss()] as PluginOption[],
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        shell: fileURLToPath(new URL("./shell.html", import.meta.url)),
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

@@ -9,6 +9,7 @@ import type { TaskSummary } from "../src/api/generated/types.gen";
 import {
   createBot,
   createAutomation,
+  createProject,
   createTask,
   deleteArtifact,
   getBoardAttention,
@@ -913,18 +914,99 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByRole("textbox", "Task note")).toBeVisible();
 
-    // Mobile touch viewport: single-line Chat header with no secondary Task bar or Timeline link.
+    // Mobile touch viewport: single-line Chat header keeps the compact Task key link with no second bar.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
     await expect(browser.locator("[data-task-context-bar]")).toHaveCount(0);
-    await expect(screen.getByRole("link", `${task.key}: Open Task Timeline`)).toHaveCount(0);
     const mobileHeader = browser.locator("header.dex-chat-titlebar");
     await expect(mobileHeader).toBeVisible();
-    await expect(mobileHeader).not.toContainText(task.key);
+    const mobileTaskLink = mobileHeader.getByRole("link", `${task.key}: Open Task Timeline`);
+    await expect(mobileTaskLink).toBeVisible();
+    await expect(mobileTaskLink).toHaveText(task.key);
     await expect(mobileHeader).not.toContainText(bot.name);
+    expect(
+      await browser.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    await mobileTaskLink.click();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await app.open(`/b/${bot.id}/s/${task.responsibleSessionId}`);
     await screen.getByRole("button", "Board", { exact: true }).click();
     await expect(screen.getByTestId("session-rail")).toBeVisible();
     await expect(screen.getByRole("link", `Back to ${bot.name} Main`)).toBeVisible();
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
+});
+
+test("Board owner filter keeps executor questions visible under the Task owner on desktop and mobile", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: `OwnerQ ${randomUUID().slice(0, 6)}` },
+    throwOnError: true,
+  });
+
+  const { data: executor } = await createBot({
+    client,
+    body: { name: `Executor ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: {
+      title: `Cross-bot owner question ${randomUUID().slice(0, 6)}`,
+      projectId: project.id,
+      assigneeBotId: executor.id,
+      status: "in_progress",
+    },
+    throwOnError: true,
+  });
+
+  const question = `Confirm cross-bot question ${randomUUID().slice(0, 6)}?`;
+
+  try {
+    await sendDeliveryCommand(
+      client,
+      task,
+      `ask_user ${JSON.stringify({ question, options: ["Yes", "No"] })}`,
+    );
+
+    await expect
+      .poll(
+        async () => {
+          const { data } = await getBoardAttention({ client, throwOnError: true });
+
+          return data.sessions.some((s) => s.taskKey === task.key && s.question?.text === question);
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/board?bot=coordinator");
+    await expect(screen.getByText(question)).toBeVisible();
+
+    await app.open(`/board?bot=${executor.id}`);
+    await expect(screen.getByText(question)).toHaveCount(0);
+
+    await app.open(`/board?project=${project.id}`);
+    await expect(screen.getByText(question)).toBeVisible();
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/board?bot=coordinator");
+    await expect(screen.getByText(question)).toBeVisible();
   } finally {
     await updateTask({
       client,

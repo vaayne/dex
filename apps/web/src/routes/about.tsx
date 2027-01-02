@@ -21,12 +21,11 @@ import { Facts, Mono, Note, Panel, Section } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { getWorkspaceInfo } from "../components/workspace-settings";
 import { useApp } from "../lib/app-state";
 import {
   checkNativeAppUpdates,
-  nativePlatformLabel,
   type NativeAppInfo,
+  useHostFeatures,
   useNativeAppInfo,
 } from "../lib/native-host";
 import { queryClient } from "../lib/queries";
@@ -152,10 +151,29 @@ function isActiveOperation(state: SystemStatus["state"] | undefined) {
   return state === "downloading" || state === "waiting_idle" || state === "restarting";
 }
 
+const platformLabels = {
+  macos: "macOS",
+  ios: "iOS",
+  android: "Android",
+} satisfies Record<string, string>;
+
+function formatPlatformLabel(platform: string): string {
+  switch (platform) {
+    case "macos":
+      return platformLabels.macos;
+    case "ios":
+      return platformLabels.ios;
+    case "android":
+      return platformLabels.android;
+    default:
+      return platform;
+  }
+}
+
 export function AboutPage() {
   const { notify } = useApp();
   const appInfo = useNativeAppInfo();
-  const isLocal = getWorkspaceInfo()?.isLocal === true;
+  const { localWorkspace: isLocal } = useHostFeatures();
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
@@ -267,7 +285,7 @@ export function AboutPage() {
 
   const canCheckAppUpdates = appInfo?.managed === "self" || appInfo?.managed === "page";
   const appUpdateBusy = Boolean(appInfo?.phase && appInfo.phase !== "idle");
-  const nativePlatform = nativePlatformLabel();
+  const nativePlatform = appInfo?.platform ? formatPlatformLabel(appInfo.platform) : null;
 
   const appFacts: [string, ReactNode][] = appInfo
     ? [

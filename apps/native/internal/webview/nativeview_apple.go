@@ -43,10 +43,39 @@ func Options() []nsgo.Option {
 			}
 		}
 		return &dexWorkspaceHost{container: class.Send(dexSel("new")), emit: cx.Emit}
-	}), appleArtifactViewerOption()}
+	}), appleArtifactViewerOption(), appleShellViewerOption()}
+}
+
+var dexStoreUnmountWaiters = map[uuid.UUID][]func(){}
+
+func dexStoreActive(id uuid.UUID) bool {
+	for _, w := range dexWebViews {
+		if w.storeID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func dexNotifyStoreUnmounted(id uuid.UUID) {
+	if dexStoreActive(id) {
+		return
+	}
+	waiters := dexStoreUnmountWaiters[id]
+	delete(dexStoreUnmountWaiters, id)
+	for _, fn := range waiters {
+		fn()
+	}
+}
+
+// ClearProfile delegates to ClearSiteData because Apple isolates each workspace
+// in its own persistent WKWebsiteDataStore.
+func ClearProfile(cx *core.Scope, oldOrigin string, _ bool, done func(supported bool, err error)) {
+	ClearSiteData(cx, oldOrigin, func(err error) { done(true, err) })
 }
 
 // ClearSiteData removes the previous workspace's sign-in data.
+// When views still hold the store, waits deterministically for the last unmount.
 func ClearSiteData(cx *core.Scope, oldOrigin string, done func(error)) {
 	answer := func(err error) { cx.Post(func() { done(err) }) }
 	canonical, ok := CanonicalOrigin(oldOrigin, runtime.GOOS == "darwin")
@@ -54,7 +83,16 @@ func ClearSiteData(cx *core.Scope, oldOrigin string, done func(error)) {
 		answer(errors.New("cannot clear the Dex data store without its origin"))
 		return
 	}
-	if err := dexOnAppleMain(func() { dexRemoveStore(dexStoreID(canonical), answer) }); err != nil {
+	id := dexStoreID(canonical)
+	if err := dexOnAppleMain(func() {
+		if !dexStoreActive(id) {
+			dexRemoveStore(id, answer)
+			return
+		}
+		dexStoreUnmountWaiters[id] = append(dexStoreUnmountWaiters[id], func() {
+			dexRemoveStore(id, answer)
+		})
+	}); err != nil {
 		answer(err)
 	}
 }
@@ -285,7 +323,7 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	openDexAppleWebView(origin, storeID, h.emit, func(page *dexAppleWebView, err error) {
+	openDexAppleWebView(origin, storeID, !config.DisableViewer, h.emit, func(page *dexAppleWebView, err error) {
 		if h.closed {
 			if page != nil {
 				page.close()
@@ -379,6 +417,7 @@ type dexAppleWebView struct {
 	controller   objc.ID
 	origin       dexOrigin
 	storeID      uuid.UUID
+	allowViewer  bool
 	emit         func(string, any)
 	local        *dexAppleLocal
 	previews     artifactPreviewPermits
@@ -455,9 +494,9 @@ var dexIOSPreviewDelegate = sync.OnceValues(func() (objc.Class, error) {
 // before that task can reach the Local handler, without restricting HTTP(S).
 const dexLocalArtifactRule = `[{"trigger":{"url-filter":"^dex-local:","load-context":["child-frame"]},"action":{"type":"block"}}]`
 
-func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), done func(*dexAppleWebView, error)) {
+func openDexAppleWebView(origin dexOrigin, id uuid.UUID, allowViewer bool, emit func(string, any), done func(*dexAppleWebView, error)) {
 	if origin.scheme != "dex-local" || !supportsAppleArtifactViewer(runtime.GOOS, dexAppleSystemVersion()) {
-		done(makeDexAppleWebView(origin, id, emit, 0))
+		done(makeDexAppleWebView(origin, id, allowViewer, emit, 0))
 		return
 	}
 	if err := dexLoadWebKit(); err != nil {
@@ -466,7 +505,7 @@ func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	}
 	store := dexClass("WKContentRuleListStore").Send(dexSel("defaultStore"))
 	if store == 0 {
-		done(makeDexAppleWebView(origin, id, emit, 0))
+		done(makeDexAppleWebView(origin, id, allowViewer, emit, 0))
 		return
 	}
 	complete := objc.NewBlock(func(_ objc.Block, rule, err objc.ID) {
@@ -474,13 +513,13 @@ func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 			rule = 0
 		}
 		// On failure, keep the workspace but suppress the preview capability.
-		done(makeDexAppleWebView(origin, id, emit, rule))
+		done(makeDexAppleWebView(origin, id, allowViewer, emit, rule))
 	})
 	defer complete.Release()
 	store.Send(dexSel("compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:"), dexNSString("DexLocalArtifactIsolation-v1"), dexNSString(dexLocalArtifactRule), complete)
 }
 
-func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), localPreviewRule objc.ID) (*dexAppleWebView, error) {
+func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, allowViewer bool, emit func(string, any), localPreviewRule objc.ID) (*dexAppleWebView, error) {
 	version := dexAppleSystemVersion()
 	preview := supportsAppleArtifactViewer(runtime.GOOS, version) && (origin.scheme != "dex-local" || localPreviewRule != 0)
 	if err := dexLoadWebKit(); err != nil {
@@ -501,7 +540,7 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	defer config.Send(dexSel("release"))
 	config.Send(dexSel("setWebsiteDataStore:"), store)
 	agent := appleWorkspaceAgent(runtime.GOOS)
-	if runtime.GOOS == "ios" {
+	if allowViewer && runtime.GOOS == "ios" {
 		agent += " " + tailRemoteRecallUA
 	}
 	if preview {
@@ -513,7 +552,7 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString(agent))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	controller := config.Send(dexSel("userContentController"))
-	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit}
+	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, allowViewer: allowViewer, emit: emit}
 	if preview {
 		w.previews = make(artifactPreviewPermits)
 	}
@@ -626,6 +665,7 @@ func (w *dexAppleWebView) close() {
 		clear(w.local.tasks)
 	}
 	dexUnmountAppleWebView(w.view, w.delegate)
+	dexNotifyStoreUnmounted(w.storeID)
 }
 
 // Only share teardown; the workspace and the viewer never share WebKit state.
@@ -708,7 +748,7 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		}
 	case "dexHost":
 		raw := dexGoString(body)
-		if w.viewerMessage(raw) {
+		if w.allowViewer && w.viewerMessage(raw) {
 			return
 		}
 		w.emit("hostMessage", raw)

@@ -177,16 +177,18 @@ function taskBody(title: string, target: ReturnType<typeof useCreationTarget>): 
   };
 }
 
-function NewTaskDialog({
+export function NewTaskDialog({
   bots,
   focusTitle,
   initialProject,
   initialTitle,
   initialAssignee,
+  cancelLabel = "Cancel",
   pending,
   error,
   finalFocus,
   onClose,
+  onCancel,
   onSubmit,
 }: {
   bots: Bot[];
@@ -194,10 +196,12 @@ function NewTaskDialog({
   initialProject: string;
   initialTitle: string;
   initialAssignee?: string;
+  cancelLabel?: string;
   pending: boolean;
   error: unknown;
-  finalFocus: React.RefObject<HTMLButtonElement | null>;
+  finalFocus?: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
+  onCancel?: () => void;
   onSubmit: (body: TaskCreate) => void;
 }) {
   const formId = useId();
@@ -215,8 +219,8 @@ function NewTaskDialog({
       onClose={onClose}
       footer={
         <CreationActions>
-          <Button variant="secondary" disabled={pending} onClick={onClose}>
-            Cancel
+          <Button variant="secondary" disabled={pending} onClick={onCancel ?? onClose}>
+            {cancelLabel}
           </Button>
           <Button type="submit" form={formId} disabled={!canSubmit}>
             Create task

@@ -123,7 +123,7 @@ function CommandText({ text }: { text: string }) {
       <code className="min-w-0 flex-1 select-all wrap-anywhere font-mono text-xs">{text}</code>
       <IconButton
         label="Copy command"
-        className="max-sm:size-11"
+        className="max-lg:size-11 pointer-coarse:size-11"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(text);
@@ -210,7 +210,7 @@ export function CliProviderPicker({
               <Server className="size-4 shrink-0" aria-hidden />
             )}
             <Select
-              className="max-w-64 border border-border shadow-none max-sm:h-11"
+              className="max-w-64 border border-border shadow-none max-lg:h-11 pointer-coarse:h-11"
               value={runnerId}
               onChange={(event) => {
                 setRunnerId(event.target.value);
@@ -250,7 +250,7 @@ export function CliProviderPicker({
             </span>
             <IconButton
               label="Check Runner"
-              className="max-sm:size-11"
+              className="max-lg:size-11 pointer-coarse:size-11"
               disabled={catalog.isFetching || runners.isFetching}
               onClick={() => void checkRunner()}
             >
@@ -302,7 +302,7 @@ export function CliProviderPicker({
                       type="search"
                       placeholder={`Search ${catalog.data.length} runtimes`}
                       value={search}
-                      className="min-w-0 shadow-none max-sm:h-11"
+                      className="min-w-0 shadow-none max-lg:h-11 pointer-coarse:h-11"
                       onChange={(event) => changeSearch(event.target.value)}
                     />
                   </label>
@@ -390,7 +390,7 @@ export function CliProviderPicker({
       {!showDetail || !runtime || offline || catalog.isError ? (
         <Button
           variant="ghost"
-          className="w-full justify-start rounded-none border-0 border-t border-border px-1 max-sm:h-11"
+          className="w-full justify-start rounded-none border-0 border-t border-border px-1 max-lg:h-11 pointer-coarse:h-11"
           onClick={() => onManual(runnerId, "", "", runnerName)}
         >
           <Plus aria-hidden /> Manual setup

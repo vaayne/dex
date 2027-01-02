@@ -35,6 +35,7 @@ func TestHostBridgeFixture(t *testing.T) {
 	}
 
 	wantOps := []string{"ready", "unready", "authRequired", "canGoBack", "appearance", "checkAppUpdates", "notify", "badge", "haptic", "mcpOAuth", "revealArtifact", "quickLookArtifact", "previewArtifact", "saveArtifact"}
+	quickAskOps := map[string]bool{"hideQuickAsk": true, "openMain": true}
 	ops, samples := map[string]bool{}, map[string]bool{}
 	for _, op := range wantOps {
 		ops[op] = true
@@ -44,11 +45,13 @@ func TestHostBridgeFixture(t *testing.T) {
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		if ops[msg.Op] {
+		if ops[msg.Op] || quickAskOps[msg.Op] {
 			if err := json.Unmarshal(raw, &msg, json.RejectUnknownMembers(true)); err != nil {
 				t.Fatalf("%s: %v", raw, err)
 			}
-			samples[msg.Op] = true
+			if ops[msg.Op] {
+				samples[msg.Op] = true
+			}
 		}
 	}
 	if !maps.Equal(samples, ops) {

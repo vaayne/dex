@@ -68,7 +68,12 @@ import {
   takeSessionDraft,
   takeMainSessionDraft,
 } from "../lib/session-draft";
-import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
+import {
+  ArtifactPreviewVisibility,
+  playHaptic,
+  QuickAskHandoffContext,
+  type QuickAskHandoff,
+} from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
 import { hasOpenOverlay, isPlainKey } from "../lib/keyboard";
 import { usePinnedScroll } from "../lib/use-pinned-scroll";
@@ -91,6 +96,8 @@ import { InsetCard, MainPane, Note } from "../components/page";
 import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button } from "../components/ui/button";
 import { cn, newId } from "../lib/utils";
+
+export { QuickAskHandoffContext, type QuickAskHandoff };
 
 const welcomeLinkClass =
   "flex h-full flex-col gap-1 px-4 py-3 text-sm text-foreground focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring";
@@ -124,15 +131,27 @@ export function MainTimeline({
   settings,
   visible = true,
   mainId,
+  mode = "default",
 }: {
   settings: Settings;
   visible?: boolean;
   mainId?: number;
+  mode?: "default" | "quick-ask";
 }) {
   const botId = useBotId();
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: !mainId });
 
-  if (mainId) return <Session key={mainId} sessionId={mainId} settings={settings} main visible={visible} />;
+  if (mainId)
+    return (
+      <Session
+        key={mainId}
+        sessionId={mainId}
+        settings={settings}
+        main
+        visible={visible}
+        surfaceMode={mode}
+      />
+    );
 
   return main.isPending ? (
     <MainPane>
@@ -143,7 +162,14 @@ export function MainTimeline({
       <Failure title="Could not open the timeline" error={main.error} retry={() => void main.refetch()} />
     </MainPane>
   ) : (
-    <Session key={main.data.id} sessionId={main.data.id} settings={settings} main visible={visible} />
+    <Session
+      key={main.data.id}
+      sessionId={main.data.id}
+      settings={settings}
+      main
+      visible={visible}
+      surfaceMode={mode}
+    />
   );
 }
 
@@ -181,19 +207,23 @@ function Session({
   main = false,
   visible = true,
   readOnly = false,
+  surfaceMode = "default",
 }: {
   sessionId: number;
   settings: Settings;
   main?: boolean;
   visible?: boolean;
   readOnly?: boolean;
+  surfaceMode?: "default" | "quick-ask";
 }) {
   const botId = useBotId();
+  const quickAsk = surfaceMode === "quick-ask";
+  const quickAskHandoff = useContext(QuickAskHandoffContext);
   const previewVisible = useContext(ArtifactPreviewVisibility) && visible;
   const chatWidth = useChatWidth();
 
   const { session, state, setState, previewItems, queued, setQueued, connection, streamError, reconnect } =
-    useSessionStream(sessionId, main);
+    useSessionStream(sessionId, main, !quickAsk || visible);
 
   const hasSession = Boolean(session.data) && !session.isPlaceholderData;
   const confirmedSession = hasSession ? session.data : undefined;
@@ -809,6 +839,13 @@ function Session({
             onSuccess: async (created) => {
               failedFork.current = null;
 
+              if (quickAsk && quickAskHandoff) {
+                await refreshSessions(botId);
+                quickAskHandoff.openSession(botId, created.sessionId, text || undefined);
+
+                return;
+              }
+
               if (text) putSessionDraft(botId, created.sessionId, text);
 
               await refreshSessions(botId);
@@ -882,14 +919,14 @@ function Session({
   });
 
   useEffect(() => {
-    if (!visible || !hasSession || eventSession) return;
+    if (!visible || !hasSession || eventSession || quickAsk) return;
 
     // Let the focused control consume Escape before the chat handles it.
     const onKeyDown = (event: KeyboardEvent) => stopFromKeyboard(event);
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [visible, hasSession, eventSession]);
+  }, [visible, hasSession, eventSession, quickAsk]);
 
   function toggleComposer() {
     if (!pendingKey) return;
@@ -1036,27 +1073,31 @@ function Session({
                   open={visible && locationOpen}
                   onOpenChange={setLocationOpen}
                 />
-                <ContextRing
-                  usage={contextUsage}
-                  botId={botId}
-                  sessionId={sessionId}
-                  modelName={(model.ok ? model : fallback).label}
-                  provider={providerKind(
-                    model.ok || !fallback.ok
-                      ? provider
-                      : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
-                  )}
-                  compacting={compacting}
-                  compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
-                  onCompact={
-                    canCompact && !empty && !running && !pending && !compacting
-                      ? async () => {
-                          await compactCommand.run("");
-                        }
-                      : undefined
-                  }
-                />
               </>
+            ) : null
+          }
+          contextControl={
+            confirmedSession ? (
+              <ContextRing
+                usage={contextUsage}
+                botId={botId}
+                sessionId={sessionId}
+                modelName={(model.ok ? model : fallback).label}
+                provider={providerKind(
+                  model.ok || !fallback.ok
+                    ? provider
+                    : settings.providers.find((p) => p.id === settings.bot.fallbackProvider),
+                )}
+                compacting={compacting}
+                compactOutcome={lastBoundary?.boundary === "compaction" ? lastBoundary : undefined}
+                onCompact={
+                  canCompact && !empty && !running && !pending && !compacting
+                    ? async () => {
+                        await compactCommand.run("");
+                      }
+                    : undefined
+                }
+              />
             ) : null
           }
           commands={commands}

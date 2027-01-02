@@ -27,11 +27,9 @@ import {
 } from "../lib/runner-desktop";
 import { useLayoutMode } from "../lib/layout";
 import {
-  isNativeWorkspace,
   useHostFeatures,
   isSameDeviceDesktop,
   postNativeHost,
-  supportsNativeTailRemoteRecall,
   useNativeBackOverlay,
   useNativeTailRemoteRecall,
 } from "../lib/native-host";
@@ -135,8 +133,14 @@ export function RunnerDesktop({
   const startY = useRef(0);
   const [sheet, setSheet] = useState(false);
   const [generation, reload] = useState(0);
-  const native = isNativeWorkspace();
-  const { sameDeviceDesktop, directDesktopExternal } = useHostFeatures();
+
+  const {
+    sameDeviceDesktop,
+    directDesktopExternal,
+    embeddedDesktopViewer: native,
+    tailRemoteRecall: nativeRecall,
+  } = useHostFeatures();
+
   const same = sameDeviceDesktop && runnerId === "local";
 
   // Mobile layout (< 64rem) opens the Viewer full-screen with a chat peek;
@@ -303,7 +307,6 @@ export function RunnerDesktop({
   const hasMultipleAddresses = validAddresses.length > 1;
   const canImmersive = narrow && viewerActive;
   const hideToolbar = canImmersive && immersive && !sheet;
-  const nativeRecall = supportsNativeTailRemoteRecall();
   const showWebRecallBar = hideToolbar && !nativeRecall;
   const showSwitcher = hasMultipleAddresses && switcherOpen && !hideToolbar;
   const framed = active || Boolean(onClose);

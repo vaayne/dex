@@ -225,9 +225,9 @@ describe("Chat header, shared SessionRail, and Tasks-only /board", () => {
       phoneTaskHtml.match(/<header[^>]*dex-chat-titlebar[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
 
     expect(phoneTaskHtml).not.toContain("data-task-context-bar");
-    expect(phoneTaskHtml).not.toContain("Open Task Timeline");
+    expect(phoneTaskHeader).toContain("Open Task Timeline");
     expect(phoneTaskHeader).toContain(taskSession.title);
-    expect(phoneTaskHeader).not.toContain("T-289");
+    expect(phoneTaskHeader).toContain("T-289");
     expect(phoneTaskHeader).not.toContain("Mobile header slimming");
 
     const desktopChildHtml = await renderChatShell({

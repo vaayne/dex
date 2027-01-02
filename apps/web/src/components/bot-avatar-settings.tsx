@@ -217,7 +217,7 @@ export function BloubIdentityPicker({
           size="sm"
           aria-expanded={false}
           aria-label={editLabel}
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="max-lg:min-h-11 pointer-coarse:min-h-11"
           onClick={() => setEditing(true)}
         >
           Edit
@@ -261,7 +261,7 @@ export function BloubIdentityPicker({
                   variant="secondary"
                   size="sm"
                   disabled={busy}
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  className="max-lg:min-h-11 pointer-coarse:min-h-11"
                   onClick={() => {
                     selectBloub("");
                     setMode(resolveBloubAvatar({ id: entityId, name: entityName }).style);
@@ -279,7 +279,7 @@ export function BloubIdentityPicker({
           size="sm"
           aria-expanded={true}
           disabled={busy}
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          className="max-lg:min-h-11 pointer-coarse:min-h-11"
           onClick={() => setEditing(false)}
         >
           Done
@@ -318,7 +318,7 @@ export function BloubIdentityPicker({
               variant="secondary"
               size="sm"
               disabled={busy}
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="max-lg:min-h-11 pointer-coarse:min-h-11"
               onClick={() => file.current?.click()}
             >
               Upload image

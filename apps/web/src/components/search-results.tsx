@@ -1,12 +1,11 @@
-import { Bot, ClipboardList, Clock, Folder, Plug, Settings } from "lucide-react";
+import { Bot, Folder, Settings } from "lucide-react";
 import { defaultFilter } from "cmdk";
+import { workspaceNavItems } from "./sidebar";
 
 const workspacePages = [
-  { to: "/board", label: "Board", Icon: ClipboardList },
+  ...workspaceNavItems.map(({ to, label, icon }) => ({ to, label, Icon: icon })),
   { to: "/projects", label: "Projects", Icon: Folder },
   { to: "/bots", label: "Bots", Icon: Bot },
-  { to: "/automations", label: "Automations", Icon: Clock },
-  { to: "/integrations", label: "Integrations", Icon: Plug },
   { to: "/settings/general", label: "Settings", Icon: Settings },
 ] as const;
 

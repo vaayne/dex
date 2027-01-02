@@ -6,11 +6,14 @@ import {
   getSessionQueryKey,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import type { Bot } from "../api/generated/types.gen";
+import { createTask } from "../api/generated/sdk.gen";
+import type { Bot, TaskCreate } from "../api/generated/types.gen";
+import { invalidateTasks } from "../lib/change-stream";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { openSession } from "../lib/creation";
+import { playHaptic } from "../lib/native-host";
 import { CreationActions, CreationFields, useCreationTarget } from "./creation-fields";
-import { QuickAddTask } from "./quick-add-task";
+import { NewTaskDialog } from "./quick-add-task";
 import { Failure, Loading } from "./feedback";
 import { useApp } from "../lib/app-state";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
@@ -97,39 +100,45 @@ export function SessionCreation({
 }: SessionProps & { bots: Bot[]; allowTask?: boolean }) {
   const target = useCreationTarget(bots, botId, projectId);
   const [task, setTask] = useState(false);
+  const queryClient = useQueryClient();
 
   const create = useNewSession((bot, id) => {
     onClose();
     open(bot, id);
   });
 
+  const createTaskItem = useMutation({
+    mutationFn: (body: TaskCreate) => createTask({ body, throwOnError: true }),
+    onSuccess: async () => {
+      await invalidateTasks(queryClient);
+      onClose();
+    },
+  });
+
   const { bot, project } = target;
   const disabled = !target.ready || create.isPending;
 
   if (task) {
-    const taskForm = (
-      <QuickAddTask
-        projectId={project.projectId}
-        bot={bot?.id}
-        requireTarget
-        bots={bots}
-        selectionActive
-        onCreated={onClose}
-      />
-    );
-
     return (
-      <AdaptiveOverlay
-        title="New task"
+      <NewTaskDialog
+        bots={bots}
+        focusTitle
+        initialProject={project.projectId}
+        initialTitle=""
+        initialAssignee={bot?.id}
+        cancelLabel="Back"
+        pending={createTaskItem.isPending}
+        error={createTaskItem.error}
         onClose={onClose}
-        footer={
-          <Button variant="secondary" onClick={() => setTask(false)}>
-            Back
-          </Button>
-        }
-      >
-        {taskForm}
-      </AdaptiveOverlay>
+        onCancel={() => {
+          createTaskItem.reset();
+          setTask(false);
+        }}
+        onSubmit={(body) => {
+          playHaptic("medium");
+          createTaskItem.mutate(body);
+        }}
+      />
     );
   }
 

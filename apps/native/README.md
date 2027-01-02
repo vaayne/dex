@@ -18,7 +18,7 @@ The release workflow signs the app with Developer ID and notarizes the disk imag
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
 - On release builds, open **Settings → About** or choose **Check for Updates…** from the menu bar to check for app updates. Development builds and store-managed builds display the app version and update channel note without a check button. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
-`DexShell/2` is the only supported native workspace protocol. Dex opens the full workspace in one WebView. Web owns workspace navigation and pages. Native owns connections, secure sign-in, the workspace switcher, OS services, and macOS Quick Ask.
+`DexShell/2` is the only supported native workspace protocol. Dex opens the full workspace in one WebView and renders connection, sign-in, workspace switching, and Quick Ask notices through the dedicated offline `shell.html` (`DexShellWebView`) surface. Web owns workspace navigation and pages (including `/quick-ask` for macOS Quick Ask). Native owns secure credentials (`core.Secrets`), workspace storage isolation, OS services, and the Quick Ask floating panel window/hotkey.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 

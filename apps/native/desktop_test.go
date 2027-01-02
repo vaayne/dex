@@ -127,8 +127,10 @@ func TestUserSwitchesMacWorkspaceFromTray(t *testing.T) {
 	}) {
 		t.Fatal("Switch Workspace did not restore the main window")
 	}
-	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
-	app.Find("text:Switch Workspace")
+	app.WaitFor("id:workspace-switcher-shell", 10*time.Second)
+	if got := readShellState(t, app, "workspace-switcher-shell").Surface; got != "switcher" {
+		t.Fatalf("switcher surface = %q, want switcher", got)
+	}
 	app.Key("escape")
 	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
 	app.Find("id:workspace-shell")
@@ -274,11 +276,24 @@ func TestUserClosesQuickAskWithCommandWAndReopensIt(t *testing.T) {
 	app := startMacRemoteWorkspace(t, nil)
 	app.ChooseMenu("File", "Quick Ask…")
 	panel := app.Surface("index:1")
-	panel.WaitFor("role:button Reconnect", 10*time.Second)
+	first := panel.WaitFor("id:dex-workspace", 10*time.Second).ID
+	before := len(panel.Window())
 	panel.Key("mod+w")
-	panel.WaitForGone("id:composer", 10*time.Second)
+	panel.WaitUntil(5*time.Second, func() bool {
+		return slices.ContainsFunc(panel.Window()[before:], func(w nsgotest.WindowRequest) bool {
+			return w.Action == nsgotest.WindowHide
+		})
+	})
+	beforeReopen := len(panel.Window())
 	app.ChooseMenu("File", "Quick Ask…")
-	panel.WaitFor("role:button Reconnect", 10*time.Second)
+	panel.WaitUntil(5*time.Second, func() bool {
+		return slices.ContainsFunc(panel.Window()[beforeReopen:], func(w nsgotest.WindowRequest) bool {
+			return w.Action == nsgotest.WindowOrderFront
+		})
+	})
+	if got := panel.Find("id:dex-workspace").ID; got != first {
+		t.Fatalf("Quick Ask remounted WebView on reopen: got %d, want %d", got, first)
+	}
 	app.Find("id:workspace-shell")
 }
 

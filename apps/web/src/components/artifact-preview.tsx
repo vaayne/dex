@@ -32,7 +32,6 @@ import {
   ArtifactPreviewVisibility,
   artifactVersionUrl,
   handoffNativeArtifactLink,
-  isNativeWorkspace,
   postNativeHost,
   useHostFeatures,
   useNativeBackOverlay,
@@ -154,8 +153,7 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
   const match = artifactVersionUrl.exec(url);
   const id = match?.[1] ?? "";
   const version = match?.[2] ?? "";
-  const native = isNativeWorkspace();
-  const { artifactViewer, htmlPreview } = useHostFeatures();
+  const { artifactViewer, htmlPreview, switchWorkspace: native } = useHostFeatures();
   const nativeViewer = Boolean(id && version && artifactViewer);
   const apple = Boolean(match && htmlPreview);
   const canPreview = Boolean(match && (!native || apple || nativeViewer));
