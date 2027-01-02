@@ -540,7 +540,7 @@ function BoardKpiCard({
   );
 
   const cardClass = cn(
-    "flex min-h-11 min-w-0 flex-col justify-center gap-1 text-left transition-colors",
+    "flex min-h-11 min-w-0 flex-col justify-start gap-1 text-left transition-colors",
     compact ? "rounded-dex-row px-1 py-1.5" : "px-3.5 py-2.5",
     highlight && (compact ? "bg-orange-tint/15" : "border-orange/30 bg-orange-tint/15"),
   );
@@ -552,7 +552,7 @@ function BoardKpiCard({
       type="button"
       disabled={!onClick}
       onClick={onClick}
-      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-1 rounded-dex-row text-left outline-none enabled:cursor-pointer enabled:hover:bg-accent/50 disabled:cursor-default focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex h-full min-h-11 w-full min-w-0 flex-col justify-start gap-1 rounded-dex-row text-left outline-none enabled:cursor-pointer enabled:hover:bg-accent/50 disabled:cursor-default focus-visible:ring-2 focus-visible:ring-ring"
     >
       {inner}
     </button>
