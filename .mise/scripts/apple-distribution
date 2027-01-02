@@ -2,6 +2,16 @@
 # Run on a fresh macOS runner after the Apple checks.
 set -euo pipefail
 umask 077
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+case "${1:-}" in
+  mac|server|ios) target=$1 ;;
+  *) exit 2 ;;
+esac
+if [[ $target == ios ]]; then
+  developer_dir=$(bun "$script_dir/ios-xcode.ts")
+  export DEVELOPER_DIR="$developer_dir"
+fi
+
 work=$(mktemp -d)
 keychain="$work/dex.keychain-db"
 original=()
@@ -36,7 +46,7 @@ printf '%s\n' "${ASC_PRIVATE_KEY:?}" > "$work/key.p8"
 unset ASC_PRIVATE_KEY
 export NSGO_NOTARY_KEY="$work/key.p8" NSGO_NOTARY_KEY_ID="${ASC_KEY_ID:?}" NSGO_NOTARY_ISSUER="${ASC_ISSUER_ID:?}"
 
-case "$1" in
+case "$target" in
   mac)
     DEX_DEVELOPER_ID="$identity" .mise/scripts/release-mac-app "${RELEASE_TAG:?}"
     exit
@@ -46,7 +56,6 @@ case "$1" in
     exit
     ;;
   ios) ;;
-  *) exit 2 ;;
 esac
 
 for target in APP SHARE WIDGETS; do

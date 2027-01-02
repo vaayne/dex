@@ -20,7 +20,7 @@ concurrency:
 jobs:
   distribute:
     if: github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: apple-release
     timeout-minutes: 90
     steps:
@@ -31,6 +31,10 @@ jobs:
         with:
           install: true
           cache: false
+      - name: Select stable Xcode 27+
+        run: |
+          developer_dir=$(mise exec -- bun .mise/scripts/ios-xcode.ts)
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
       - run: mise run install
       - run: mise run check apple
       - run: mise run build catalog

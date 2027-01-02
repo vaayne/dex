@@ -219,7 +219,7 @@ test("server merge checks both archive digests for every target", async () => {
   }
 });
 
-test("iOS distribution limits signing to main and keeps manual TestFlight uploads opt-in", async () => {
+test("iOS distribution limits signing to main and selects stable Xcode 27+ before checks and signing", async () => {
   const workflow = Bun.YAML.parse(await Bun.file(workflows + "/apple-release.yml").text());
   expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
   expect(workflow.on.push).toEqual({ branches: ["main"], paths: ["VERSION"] });
@@ -227,11 +227,155 @@ test("iOS distribution limits signing to main and keeps manual TestFlight upload
   const job = workflow.jobs.distribute;
   expect(job.if).toBe("github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main'");
   expect(job.environment).toBe("apple-release");
-  expect(job["runs-on"]).toBe("macos-26");
-  expect(job.steps.find((step) => step.env?.TESTFLIGHT).env.TESTFLIGHT).toBe("${{ github.event_name == 'push' || inputs.testflight }}");
+  expect(job["runs-on"]).toBe("xcode-27");
+  const selectIndex = job.steps.findIndex((step) => step.name === "Select stable Xcode 27+");
+  const checkIndex = job.steps.findIndex((step) => step.run === "mise run check apple");
+  const signIndex = job.steps.findIndex((step) => step.name === "Sign and validate the IPA");
+  expect(selectIndex).toBeGreaterThan(-1);
+  expect(selectIndex).toBeLessThan(checkIndex);
+  expect(checkIndex).toBeLessThan(signIndex);
+  expect(job.steps[selectIndex].run).toContain(".mise/scripts/ios-xcode.ts");
+  expect(job.steps[selectIndex].run).toContain("DEVELOPER_DIR=$developer_dir");
+  expect(job.steps[selectIndex].run).toContain("GITHUB_ENV");
+  expect(job.steps[signIndex].env.TESTFLIGHT).toBe("${{ github.event_name == 'push' || inputs.testflight }}");
+
+  const nsgo = Bun.YAML.parse(await Bun.file("apps/native/nsgo.yaml").text());
+  expect(nsgo.apple.info.LSMinimumSystemVersion).toBe("14.0");
+  expect(nsgo.apple.info.MinimumOSVersion).toBe("17.0");
 });
 
-test("TestFlight checks each signed bundle and each architecture before upload", async () => {
+test("ios-xcode selects stable Xcode 27+ with iOS 27+ SDK and guards apple-distribution ios only", async () => {
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, realpathSync } = await import("node:fs");
+  const dir = mkdtempSync("/tmp/dex-xcode-");
+  const bin = dir + "/bin";
+  const apps = dir + "/Applications";
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(apps, { recursive: true });
+  try {
+    const makeXcode = (name: string, version: string, build: string, sdk: string) => {
+      const appPath = `${apps}/${name}`;
+      const devDir = `${appPath}/Contents/Developer`;
+      const sdkDir = `${devDir}/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS${sdk}.sdk`;
+      mkdirSync(sdkDir, { recursive: true });
+      writeFileSync(`${devDir}/.meta.json`, JSON.stringify({ version, build, sdk, sdkDir }));
+      return { appPath, devDir: realpathSync(devDir) };
+    };
+    const x266 = makeXcode("Xcode_26.6.app", "26.6", "17F113", "26.5");
+    const x270 = makeXcode("Xcode_27.0.app", "27.0", "27A266a", "27.0");
+    const x271 = makeXcode("Xcode_27.1.app", "27.1", "27A9275", "27.1");
+    const x272 = makeXcode("Xcode_27.2.app", "27.2", "27B52", "27.2");
+    const x273rc = makeXcode("Xcode_27.3_Release_Candidate.app", "27.3", "27C46", "27.3");
+    const x270oldSdk = makeXcode("Xcode_27.0_OldSDK.app", "27.0", "27A200", "26.5");
+    const x273beta = makeXcode("Xcode-beta.app", "27.3 beta 1", "27C10", "27.3");
+    symlinkSync(x273rc.appPath, `${apps}/Xcode_27.3.app`);
+    symlinkSync(x271.appPath, `${apps}/Xcode.app`);
+    const clt = `${dir}/Library/Developer/CommandLineTools`;
+    mkdirSync(clt, { recursive: true });
+
+    const command = (name: string, body: string) => writeFileSync(`${bin}/${name}`, body, { mode: 0o755 });
+    command("xcode-select", `#!/bin/bash\nif [[ "$1" == "-p" ]]; then echo "\${ACTIVE_DEV_DIR:-}"; else exit 1; fi\n`);
+    command("xcodebuild", `#!/usr/bin/env bun
+import { readFileSync } from "node:fs";
+if (Bun.argv[2] !== "-version") process.exit(1);
+const meta = JSON.parse(readFileSync(process.env.DEVELOPER_DIR + "/.meta.json", "utf8"));
+console.log("Xcode " + meta.version);
+console.log("Build version " + meta.build);
+`);
+    command("xcrun", `#!/usr/bin/env bun
+import { readFileSync } from "node:fs";
+const meta = JSON.parse(readFileSync(process.env.DEVELOPER_DIR + "/.meta.json", "utf8"));
+if (Bun.argv[2] === "--sdk" && Bun.argv[3] === "iphoneos" && Bun.argv[4] === "--show-sdk-version") console.log(meta.sdk);
+else if (Bun.argv[2] === "--sdk" && Bun.argv[3] === "iphoneos" && Bun.argv[4] === "--show-sdk-path") console.log(meta.sdkDir);
+else process.exit(1);
+`);
+    command("security", `#!/bin/bash\necho "SECURITY_CALLED:$*" >&2\nexit 99\n`);
+
+    const runSelect = (env: Record<string, string>, appsDir = apps) => {
+      const cleanEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, DEX_XCODE_APPS_DIR: appsDir, ...env };
+      if (!("DEVELOPER_DIR" in env)) delete cleanEnv.DEVELOPER_DIR;
+      return Bun.spawnSync({ cmd: ["bun", ".mise/scripts/ios-xcode.ts"], env: cleanEnv });
+    };
+
+    // Active symlink to stable 27.1 is kept.
+    let res = runSelect({ ACTIVE_DEV_DIR: `${apps}/Xcode.app/Contents/Developer` });
+    expect(res.exitCode, res.stderr.toString()).toBe(0);
+    expect(res.stdout.toString().trim()).toBe(x271.devDir);
+
+    // Explicit DEVELOPER_DIR accepts both .app and .app/Contents/Developer.
+    res = runSelect({ DEVELOPER_DIR: x272.appPath });
+    expect(res.exitCode, res.stderr.toString()).toBe(0);
+    expect(res.stdout.toString().trim()).toBe(x272.devDir);
+    res = runSelect({ DEVELOPER_DIR: x270.devDir });
+    expect(res.exitCode, res.stderr.toString()).toBe(0);
+    expect(res.stdout.toString().trim()).toBe(x270.devDir);
+
+    // Active old 26.6 falls back to highest stable 27.2, skipping symlinked RC 27.3 and beta.
+    res = runSelect({ ACTIVE_DEV_DIR: x266.devDir });
+    expect(res.exitCode, res.stderr.toString()).toBe(0);
+    expect(res.stdout.toString().trim()).toBe(x272.devDir);
+
+    // Active RC falls back to stable 27.2.
+    res = runSelect({ ACTIVE_DEV_DIR: `${apps}/Xcode_27.3.app/Contents/Developer` });
+    expect(res.exitCode, res.stderr.toString()).toBe(0);
+    expect(res.stdout.toString().trim()).toBe(x272.devDir);
+
+    // Explicit old DEVELOPER_DIR fails even when stable 27.2 exists.
+    res = runSelect({ DEVELOPER_DIR: x266.devDir });
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.toString()).toContain("26.6");
+
+    // Xcode 27 with old iOS SDK 26.5 fails.
+    res = runSelect({ DEVELOPER_DIR: x270oldSdk.devDir });
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.toString()).toContain("26.5");
+
+    // Beta/RC-only, old-only, and CommandLineTools-only environments fail clearly.
+    const betaOnly = dir + "/BetaOnly";
+    mkdirSync(betaOnly, { recursive: true });
+    symlinkSync(x273beta.appPath, `${betaOnly}/Xcode-beta.app`);
+    symlinkSync(x273rc.appPath, `${betaOnly}/Xcode_27.3.app`);
+    res = runSelect({ ACTIVE_DEV_DIR: clt }, betaOnly);
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.toString()).toContain("No stable Xcode 27+");
+    expect(res.stderr.toString()).toContain("CommandLineTools");
+
+    const oldOnly = dir + "/OldOnly";
+    mkdirSync(oldOnly, { recursive: true });
+    symlinkSync(x266.appPath, `${oldOnly}/Xcode_26.6.app`);
+    res = runSelect({ ACTIVE_DEV_DIR: x266.devDir }, oldOnly);
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.toString()).toContain("26.6");
+
+    // apple-distribution ios fails on old Xcode before touching security or secrets.
+    const runDist = (target: string, appsDir = oldOnly) => {
+      const cleanEnv: Record<string, string | undefined> = {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        ACTIVE_DEV_DIR: x266.devDir,
+        DEX_XCODE_APPS_DIR: appsDir,
+      };
+      delete cleanEnv.DEVELOPER_DIR;
+      delete cleanEnv.IDENTITY_B64;
+      return Bun.spawnSync({ cmd: ["bash", ".mise/scripts/apple-distribution", target], env: cleanEnv });
+    };
+    res = runDist("ios");
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.toString()).toContain("No stable Xcode 27+");
+    expect(res.stderr.toString()).not.toContain("SECURITY_CALLED");
+
+    // mac and server bypass the iOS 27 check completely and reach the existing keychain step.
+    for (const target of ["mac", "server"]) {
+      res = runDist(target);
+      expect(res.exitCode).not.toBe(0);
+      expect(res.stderr.toString()).toContain("SECURITY_CALLED");
+      expect(res.stderr.toString()).not.toContain("No stable Xcode 27+");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TestFlight checks each signed bundle, framework, actual SDK, and architecture before upload", async () => {
   const { mkdtempSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
   const dir = mkdtempSync("/tmp/dex-ipa-");
   const app = dir + "/Dex.app";
@@ -239,31 +383,61 @@ test("TestFlight checks each signed bundle and each architecture before upload",
     for (const name of ["NSGoShare", "Widgets"]) {
       mkdirSync(app + "/PlugIns/" + name + ".appex", { recursive: true });
     }
-    const command = (name, body) => writeFileSync(dir + "/" + name, "#!/bin/bash\n" + body, { mode: 0o755 });
-    command("plutil", `case "$2" in
+    mkdirSync(app + "/Frameworks/NSGoWidgetKit.framework", { recursive: true });
+    const command = (name: string, body: string) => writeFileSync(dir + "/" + name, "#!/bin/bash\n" + body, { mode: 0o755 });
+    command("plutil", `bundle="$6"
+    case "$2" in
       CFBundleExecutable) echo Binary ;;
-      MinimumOSVersion) [[ "$6" == *Widgets* ]] && echo 15 || echo 17.0 ;;
+      MinimumOSVersion) [[ "$bundle" == *Widgets* || "$bundle" == *NSGoWidgetKit* ]] && echo 15 || echo 17.0 ;;
+      DTPlatformName) echo "\${DT_PLATFORM:-iphoneos}" ;;
+      DTSDKName) [[ "$bundle" == *NSGoWidgetKit* ]] && exit 1; echo "\${DT_SDK_NAME:-iphoneos27.1}" ;;
+      DTPlatformVersion) [[ "$bundle" == *NSGoWidgetKit* ]] && exit 1; echo "\${DT_PLATFORM_VERSION:-27.1}" ;;
+      DTXcode) [[ "$bundle" == *NSGoWidgetKit* ]] && exit 1; echo "\${DT_XCODE:-2710}" ;;
       *) exit 1 ;;
     esac`);
     command("xcrun", `case "$1" in
       lipo) echo arm64 arm64e ;;
       vtool)
-        if [[ "$*" == *Widgets* ]]; then echo "minos 15.0"
-        elif [[ "$*" == *NSGoShare* && "$3" == arm64e ]]; then echo "minos $SHARE"
-        else echo "minos 17.0.0"; fi ;;
+        platform="\${PLATFORM:-IOS}"
+        sdk="\${SDK:-27.1}"
+        if [[ "$*" == *NSGoWidgetKit* ]]; then
+          printf "platform %s\\nminos 15.0\\nsdk %s\\n" "$platform" "\${FW_SDK:-$sdk}"
+        elif [[ "$*" == *Widgets* ]]; then
+          printf "platform %s\\nminos 15.0\\nsdk %s\\n" "$platform" "\${WIDGETS_SDK:-$sdk}"
+        elif [[ "$*" == *NSGoShare* && "$3" == arm64e ]]; then
+          printf "platform %s\\nminos %s\\nsdk %s\\n" "$platform" "\${SHARE:-17}" "\${SHARE_SDK:-$sdk}"
+        else
+          printf "platform %s\\nminos 17.0.0\\nsdk %s\\n" "$platform" "\${APP_SDK:-$sdk}"
+        fi ;;
       *) exit 1 ;;
     esac`);
     command("codesign", '[[ "$*" != *"$INVALID"* ]]');
-    const verify = (SHARE = "17", INVALID = "none") => Bun.spawnSync({
+    const verify = (env: Record<string, string> = {}) => Bun.spawnSync({
       cmd: ["bun", ".mise/scripts/verify-ios.ts", app],
-      env: { ...process.env, PATH: dir + ":" + process.env.PATH, SHARE, INVALID },
+      env: { ...process.env, PATH: dir + ":" + process.env.PATH, INVALID: "none", ...env },
     });
     expect(verify().exitCode).toBe(0);
-    expect(verify("17.1").stderr.toString()).toContain("NSGoShare.appex");
-    expect(verify("17.1").exitCode).not.toBe(0);
-    expect(verify("unknown").exitCode).not.toBe(0);
-    expect(verify("17", "Widgets.appex").exitCode).not.toBe(0);
-    expect(verify("17", "--deep").exitCode).not.toBe(0);
+    // Spoofed plist claiming 27.1 while Mach-O sdk is 26.5 must fail for every bundle.
+    for (const [key, label] of [["APP_SDK", "Dex.app"], ["SHARE_SDK", "NSGoShare.appex"], ["WIDGETS_SDK", "Widgets.appex"], ["FW_SDK", "NSGoWidgetKit.framework"]]) {
+      const r = verify({ [key]: "26.5" });
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr.toString()).toContain(label);
+      expect(r.stderr.toString()).toContain("26.5");
+    }
+    // Stale plist SDK / platform / Xcode metadata must fail even if binary sdk is 27.1.
+    expect(verify({ DT_SDK_NAME: "iphoneos26.5" }).exitCode).not.toBe(0);
+    expect(verify({ DT_PLATFORM_VERSION: "26.5" }).exitCode).not.toBe(0);
+    expect(verify({ DT_XCODE: "2660" }).exitCode).not.toBe(0);
+    expect(verify({ DT_XCODE: "27100" }).exitCode).not.toBe(0);
+    expect(verify({ DT_PLATFORM: "iphonesimulator" }).exitCode).not.toBe(0);
+    expect(verify({ PLATFORM: "IOSSIMULATOR" }).exitCode).not.toBe(0);
+    // Existing #1020 minimum and codesign checks stay intact.
+    expect(verify({ SHARE: "17.1" }).stderr.toString()).toContain("NSGoShare.appex");
+    expect(verify({ SHARE: "17.1" }).exitCode).not.toBe(0);
+    expect(verify({ SHARE: "unknown" }).exitCode).not.toBe(0);
+    expect(verify({ INVALID: "Widgets.appex" }).exitCode).not.toBe(0);
+    expect(verify({ INVALID: "NSGoWidgetKit.framework" }).exitCode).not.toBe(0);
+    expect(verify({ INVALID: "--deep" }).exitCode).not.toBe(0);
     rmSync(app + "/PlugIns/NSGoShare.appex", { recursive: true });
     expect(verify().exitCode).not.toBe(0);
   } finally {
