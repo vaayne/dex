@@ -247,3 +247,56 @@ func (s *Service) toolSettingsCaller(ctx context.Context, r engine.TaskContext, 
 	}
 	return nil
 }
+
+// ProjectUpdateAccess records which Project a project_update call may modify.
+// Its zero value rejects all targets.
+type ProjectUpdateAccess struct {
+	anyProject bool
+	projectID  string
+}
+
+// Allow reports whether the caller may update targetProjectID.
+func (a ProjectUpdateAccess) Allow(targetProjectID string) error {
+	if targetProjectID != "" && (a.anyProject || a.projectID == targetProjectID) {
+		return nil
+	}
+	return fmt.Errorf("%w: project Main can only update its own Project", errBotCaller)
+}
+
+// ToolProjectUpdateCaller checks the caller of project_update and returns its target scope.
+func (s *Service) ToolProjectUpdateCaller(ctx context.Context, r engine.TaskContext) (ProjectUpdateAccess, error) {
+	return s.ToolProjectUpdateCallerIn(ctx, s.q, r)
+}
+
+// ToolProjectUpdateCallerIn runs the project_update caller check against q without taking locks,
+// so callers can re-verify inside a write transaction.
+func (s *Service) ToolProjectUpdateCallerIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (ProjectUpdateAccess, error) {
+	conv, source, err := ToolSource(ctx, q, r)
+	if err != nil {
+		return ProjectUpdateAccess{}, err
+	}
+	if dreaming, err := InDream(ctx, q, conv); err != nil {
+		return ProjectUpdateAccess{}, err
+	} else if dreaming {
+		return ProjectUpdateAccess{}, fmt.Errorf("%w: dream sessions cannot use bot tools", errBotCaller)
+	}
+	if !conv.ProjectID.Valid {
+		if err := CheckToolWrite(ctx, q, conv, source); err != nil {
+			return ProjectUpdateAccess{}, errors.Join(errBotCaller, err)
+		}
+		if !s.ownerInput(source) {
+			return ProjectUpdateAccess{}, fmt.Errorf("%w: changing a project needs a user input in this conversation", errBotCaller)
+		}
+		return ProjectUpdateAccess{anyProject: true}, nil
+	}
+	if !isProjectMain(conv) {
+		return ProjectUpdateAccess{}, errors.Join(errBotCaller, errProjectExecution)
+	}
+	if err := CheckWorkWrite(ctx, q, conv, source); err != nil {
+		return ProjectUpdateAccess{}, errors.Join(errBotCaller, err)
+	}
+	if !s.ownerInput(source) {
+		return ProjectUpdateAccess{}, fmt.Errorf("%w: changing a project needs a user input in this conversation", errBotCaller)
+	}
+	return ProjectUpdateAccess{projectID: conv.ProjectID.String}, nil
+}

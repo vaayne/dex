@@ -403,3 +403,388 @@ func TestOwnerApprovalIgnoresSurroundingWhitespace(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectUpdateAccessFailsClosed(t *testing.T) {
+	t.Parallel()
+	var zero ProjectUpdateAccess
+	for _, target := range []string{"proj-1", ""} {
+		if err := zero.Allow(target); !errors.Is(err, errBotCaller) {
+			t.Fatalf("zero.Allow(%q) = %v, want errBotCaller", target, err)
+		}
+	}
+	anyScope := ProjectUpdateAccess{anyProject: true}
+	if err := anyScope.Allow("proj-1"); err != nil {
+		t.Fatalf("anyScope.Allow(proj-1) = %v", err)
+	}
+	if err := anyScope.Allow(""); !errors.Is(err, errBotCaller) {
+		t.Fatalf("anyScope.Allow(empty) = %v, want errBotCaller", err)
+	}
+	oneScope := ProjectUpdateAccess{projectID: "proj-1"}
+	if err := oneScope.Allow("proj-1"); err != nil {
+		t.Fatalf("oneScope.Allow(proj-1) = %v", err)
+	}
+	for _, target := range []string{"proj-2", ""} {
+		if err := oneScope.Allow(target); !errors.Is(err, errBotCaller) {
+			t.Fatalf("oneScope.Allow(%q) = %v, want errBotCaller", target, err)
+		}
+	}
+}
+
+func TestToolProjectUpdateCallerProjectMainAndBoundaries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startNative(t, "echo")
+	if err := r.q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: "coordinator", Name: "Coordinator", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	botMain, err := r.service.Main(ctx, "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nextExec int64 = 100
+	assignExec := func(sessionID int64) int64 {
+		t.Helper()
+		nextExec++
+		if _, err := r.conn.ExecContext(ctx, "UPDATE sessions SET execution_id = ? WHERE id = ?", nextExec, sessionID); err != nil {
+			t.Fatal(err)
+		}
+		return nextExec
+	}
+	createProject := func(id, name string) sqlc.Project {
+		t.Helper()
+		tx, err := r.conn.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		q := r.q.WithTx(tx)
+		mainID, err := q.CreateProjectMain(ctx, sqlc.CreateProjectMainParams{ProjectID: sql.NullString{String: id, Valid: true}, CreatedAt: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := q.CreateProject(ctx, sqlc.CreateProjectParams{
+			ID: id, Name: name, MainSessionID: mainID, CreationHash: []byte{1}, Now: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	insertSub := func(id string, sessionID int64, source, origin, channelCtx string) sqlc.Submission {
+		t.Helper()
+		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: id, SessionID: sessionID, Content: "update", Attachments: "null",
+			Origin: origin, ChannelContext: channelCtx, Source: source, CreatedAt: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sub, err := r.q.GetSubmission(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sub
+	}
+
+	projA := createProject("proj-a", "Alpha")
+	projB := createProject("proj-b", "Beta")
+	execA := assignExec(projA.MainSessionID)
+	execBotMain := assignExec(botMain.ID)
+
+	// Valid Project Main + live Web Owner input: allows only own Project, and older checks still reject.
+	webSub := insertSub("proj-a-web", projA.MainSessionID, db.SourceUser, "web", "")
+	webCall := engine.TaskContext{BotID: "coordinator", ConversationID: execA, SourceRequestID: webSub.ID}
+	access, err := r.service.ToolProjectUpdateCaller(ctx, webCall)
+	if err != nil {
+		t.Fatalf("Project Main web Owner: %v", err)
+	}
+	if err := access.Allow(projA.ID); err != nil {
+		t.Fatalf("Allow own project: %v", err)
+	}
+	for _, target := range []string{projB.ID, ""} {
+		if err := access.Allow(target); !errors.Is(err, errBotCaller) {
+			t.Fatalf("Allow(%q) = %v, want errBotCaller", target, err)
+		}
+	}
+	projAConv, err := r.q.GetSession(ctx, projA.MainSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.service.ToolBotCaller(ctx, webCall, true); !errors.Is(err, errBotCaller) || !errors.Is(err, errProjectExecution) {
+		t.Fatalf("ToolBotCaller on Project Main = %v, want errBotCaller+errProjectExecution", err)
+	}
+	if err := r.service.ToolMainOwnerCaller(ctx, webCall); !errors.Is(err, errBotCaller) || !errors.Is(err, errProjectExecution) {
+		t.Fatalf("ToolMainOwnerCaller on Project Main = %v, want errBotCaller+errProjectExecution", err)
+	}
+	if err := CheckToolWrite(ctx, r.q, projAConv, webSub); !errors.Is(err, errProjectExecution) {
+		t.Fatalf("CheckToolWrite on Project Main = %v, want errProjectExecution", err)
+	}
+
+	// Valid Project Main + live paired channels: telegram, feishu, wechat.
+	channels := []struct {
+		id, platform, peer, account string
+	}{
+		{"proj-a-tg", "telegram", "telegram:7", "123"},
+		{"proj-a-feishu", "feishu", "feishu:ou_1", "app"},
+		{"proj-a-wechat", "wechat", "wechat:wx", "wx"},
+	}
+	for _, ch := range channels {
+		if _, err := r.q.CreateChannel(ctx, sqlc.CreateChannelParams{ID: ch.id, Platform: ch.platform, TargetSessionID: projA.MainSessionID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: "proj-a-tg", Token: "123:test", AllowedUsers: "7"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{ChannelID: "proj-a-feishu", AppID: "app", OwnerID: "ou_1", Brand: "feishu"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{ChannelID: "proj-a-wechat", WechatBotID: "wx", Owner: "wx"}); err != nil {
+		t.Fatal(err)
+	}
+	channelCtx := func(channelID string, version int64, account string) string {
+		return fmt.Sprintf(`{"channelId":%q,"targetId":%d,"bindingVersion":%d,"accountId":%q}`, channelID, projA.MainSessionID, version, account)
+	}
+	for _, ch := range channels {
+		sub := insertSub("live-"+ch.platform, projA.MainSessionID, db.SourceUser, ch.peer, channelCtx(ch.id, 1, ch.account))
+		call := engine.TaskContext{BotID: "coordinator", ConversationID: execA, SourceRequestID: sub.ID}
+		got, err := r.service.ToolProjectUpdateCaller(ctx, call)
+		if err != nil {
+			t.Fatalf("paired %s: %v", ch.platform, err)
+		}
+		if err := got.Allow(projA.ID); err != nil {
+			t.Fatalf("paired %s allow own: %v", ch.platform, err)
+		}
+		if err := got.Allow(projB.ID); !errors.Is(err, errBotCaller) {
+			t.Fatalf("paired %s allow other = %v", ch.platform, err)
+		}
+
+		// Rebinding away and back bumps version 1 -> 2 -> 3 and revokes earlier receipts.
+		n, err := r.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: ch.id, Version: 1, TargetSessionID: botMain.ID})
+		if err != nil || n != 1 {
+			t.Fatalf("switch %s away: n=%d err=%v", ch.platform, n, err)
+		}
+		n, err = r.q.SetChannelTarget(ctx, sqlc.SetChannelTargetParams{ID: ch.id, Version: 2, TargetSessionID: projA.MainSessionID})
+		if err != nil || n != 1 {
+			t.Fatalf("switch %s back: n=%d err=%v", ch.platform, n, err)
+		}
+		if _, err := r.service.ToolProjectUpdateCaller(ctx, call); !errors.Is(err, errBotCaller) || !errors.Is(err, ErrChannelUnauthorized) {
+			t.Fatalf("switched %s (revoked): %v", ch.platform, err)
+		}
+		// Even without channel_revoked=1, bindingVersion mismatch alone must reject.
+		if _, err := r.conn.ExecContext(ctx, "UPDATE submissions SET channel_revoked = 0 WHERE id = ?", sub.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.service.ToolProjectUpdateCaller(ctx, call); !errors.Is(err, errBotCaller) || !errors.Is(err, ErrChannelUnauthorized) {
+			t.Fatalf("switched %s (version mismatch): %v", ch.platform, err)
+		}
+
+		// Fresh v3 receipt fails after channel_revoked=1 and after unpairing.
+		revSub := insertSub("revoked-"+ch.platform, projA.MainSessionID, db.SourceUser, ch.peer, channelCtx(ch.id, 3, ch.account))
+		if _, err := r.conn.ExecContext(ctx, "UPDATE submissions SET channel_revoked = 1 WHERE id = ?", revSub.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "coordinator", ConversationID: execA, SourceRequestID: revSub.ID}); !errors.Is(err, errBotCaller) || !errors.Is(err, ErrChannelUnauthorized) {
+			t.Fatalf("channel_revoked %s: %v", ch.platform, err)
+		}
+
+		unpairSub := insertSub("unpaired-"+ch.platform, projA.MainSessionID, db.SourceUser, ch.peer, channelCtx(ch.id, 3, ch.account))
+		switch ch.platform {
+		case "telegram":
+			if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{ChannelID: ch.id, Token: "123:test", AllowedUsers: ""}); err != nil {
+				t.Fatal(err)
+			}
+		case "feishu":
+			if err := r.q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{ChannelID: ch.id, AppID: "app", OwnerID: "", Brand: "feishu"}); err != nil {
+				t.Fatal(err)
+			}
+		case "wechat":
+			if err := r.q.DeleteWechatSettings(ctx, ch.id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "coordinator", ConversationID: execA, SourceRequestID: unpairSub.ID}); !errors.Is(err, errBotCaller) || !errors.Is(err, ErrChannelUnauthorized) {
+			t.Fatalf("unpaired %s: %v", ch.platform, err)
+		}
+	}
+
+	// Non-Owner sources in Project Main are all rejected.
+	for _, tc := range []struct {
+		name, source, origin string
+		sender               bool
+	}{
+		{"wake", db.SourceWake, "web", false},
+		{"task", db.SourceTask, "web", false},
+		{"child", db.SourceChild, "", false},
+		{"parent", db.SourceParent, "", true},
+		{"automation", db.SourceAutomation, "", false},
+		{"event_report", db.SourceEventReport, "", false},
+		{"reset", db.SourceReset, "web", false},
+		{"dream", db.SourceDream, "", false},
+		{"unknown-origin", db.SourceUser, "unknown", false},
+		{"empty-origin", db.SourceUser, "", false},
+	} {
+		t.Run("non-owner/"+tc.name, func(t *testing.T) {
+			targetProj, targetExec := projA, execA
+			if tc.source == db.SourceDream {
+				// A dream submission makes GetSessionOwner mark its Session as Dream-owned,
+				// so keep projA clean for later assertions on the same Project Main.
+				targetProj = createProject("proj-dream", "Dream")
+				targetExec = assignExec(targetProj.MainSessionID)
+			}
+			sub := insertSub("non-owner-"+tc.name, targetProj.MainSessionID, tc.source, tc.origin, "")
+			if tc.sender {
+				if _, err := r.conn.ExecContext(ctx, "UPDATE submissions SET session_sender_id = ? WHERE id = ?", botMain.ID, sub.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "coordinator", ConversationID: targetExec, SourceRequestID: sub.ID}); !errors.Is(err, errBotCaller) {
+				t.Fatalf("source=%s origin=%s err=%v, want errBotCaller", tc.source, tc.origin, err)
+			}
+		})
+	}
+
+	// Stopped or done submissions in Project Main are rejected.
+	for _, tc := range []struct{ name, sql string }{
+		{"stop_requested", "UPDATE submissions SET stop_requested = 1 WHERE id = ?"},
+		{"done", "UPDATE submissions SET status = 'done' WHERE id = ?"},
+	} {
+		t.Run("inactive/"+tc.name, func(t *testing.T) {
+			sub := insertSub("inactive-"+tc.name, projA.MainSessionID, db.SourceUser, "web", "")
+			if _, err := r.conn.ExecContext(ctx, tc.sql, sub.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "coordinator", ConversationID: execA, SourceRequestID: sub.ID}); !errors.Is(err, errBotCaller) || !errors.Is(err, errSessionInvalid) {
+				t.Fatalf("%s: err=%v, want errBotCaller+errSessionInvalid", tc.name, err)
+			}
+		})
+	}
+
+	// Non-Main sessions inside a Project are rejected even on direct Web Owner input.
+	insertProjSession := func(botID, key string, projectID string, parentID, forkedFrom sql.NullInt64) int64 {
+		t.Helper()
+		var id int64
+		if err := r.conn.QueryRowContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, project_id, parent_id, forked_from, created_at) VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, 1) RETURNING id`,
+			botID, key, projectID, parentID, forkedFrom).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	childID := insertProjSession("coordinator", "chat:proj-child", projA.ID, sql.NullInt64{Int64: projA.MainSessionID, Valid: true}, sql.NullInt64{})
+	standaloneID := insertProjSession("coordinator", "chat:proj-standalone", projA.ID, sql.NullInt64{}, sql.NullInt64{})
+	taskID := insertProjSession("coordinator", "chat:proj-task", projA.ID, sql.NullInt64{}, sql.NullInt64{})
+	if _, err := r.conn.ExecContext(ctx, `INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, project_id, owner_bot_id, responsible_session_id) VALUES ('task-proj-a', 'coordinator', 'Work', 1, 1, 1, 'in_progress', 'owner', 'owner', ?, NULL, ?)`, projA.ID, taskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.ExecContext(ctx, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES ('task-proj-a', ?, 1)`, taskID); err != nil {
+		t.Fatal(err)
+	}
+	forkID := insertProjSession("coordinator", "chat:proj-fork", projA.ID, sql.NullInt64{}, sql.NullInt64{Int64: projA.MainSessionID, Valid: true})
+	eventID := insertProjSession("coordinator", "event:sub-1", projA.ID, sql.NullInt64{}, sql.NullInt64{})
+
+	// Invalid Project Main #1: channel_key='project:<id>' whose project points to another main_session_id.
+	createInvalidProject := func(id, name, botID, mainKey string, hash byte) int64 {
+		t.Helper()
+		tx, err := r.conn.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		var mainID int64
+		if err := tx.QueryRowContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, project_id, created_at) VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, 1) RETURNING id`,
+			botID, mainKey, id).Scan(&mainID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.q.WithTx(tx).CreateProject(ctx, sqlc.CreateProjectParams{
+			ID: id, Name: name, MainSessionID: mainID, CreationHash: []byte{hash}, Now: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		return mainID
+	}
+	createInvalidProject("proj-bad-main", "BadMain", "coordinator", "chat:real-main", 2)
+	badMainID := insertProjSession("coordinator", "project:proj-bad-main", "proj-bad-main", sql.NullInt64{}, sql.NullInt64{})
+
+	// Invalid Project Main #2: channel_key='project:<id>' owned by a non-coordinator Bot.
+	badBotMainID := createInvalidProject("proj-bad-bot", "BadBot", "bot", "project:proj-bad-bot", 3)
+
+	for _, tc := range []struct {
+		name, botID string
+		sessionID   int64
+	}{
+		{"child", "coordinator", childID},
+		{"standalone", "coordinator", standaloneID},
+		{"task-delivery", "coordinator", taskID},
+		{"fork", "coordinator", forkID},
+		{"event", "coordinator", eventID},
+		{"mismatched-main", "coordinator", badMainID},
+		{"non-coordinator-main", "bot", badBotMainID},
+	} {
+		t.Run("non-main/"+tc.name, func(t *testing.T) {
+			execID := assignExec(tc.sessionID)
+			sub := insertSub("non-main-"+tc.name, tc.sessionID, db.SourceUser, "web", "")
+			if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: tc.botID, ConversationID: execID, SourceRequestID: sub.ID}); !errors.Is(err, errBotCaller) || !errors.Is(err, errProjectExecution) {
+				t.Fatalf("%s: err=%v, want errBotCaller+errProjectExecution", tc.name, err)
+			}
+		})
+	}
+
+	// Non-project ordinary sessions keep their existing behavior.
+	botMainWeb := insertSub("bot-main-web", botMain.ID, db.SourceUser, "web", "")
+	gotAny, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "bot", ConversationID: execBotMain, SourceRequestID: botMainWeb.ID})
+	if err != nil {
+		t.Fatalf("Bot Main web Owner: %v", err)
+	}
+	for _, target := range []string{projA.ID, projB.ID} {
+		if err := gotAny.Allow(target); err != nil {
+			t.Fatalf("Bot Main Allow(%q): %v", target, err)
+		}
+	}
+	if err := gotAny.Allow(""); !errors.Is(err, errBotCaller) {
+		t.Fatalf("Bot Main Allow(empty): %v", err)
+	}
+	childNonProj, err := r.q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+		BotID: "bot", ChannelKey: "chat:non-proj-child", CreatedAt: 1, ParentID: sql.NullInt64{Int64: botMain.ID, Valid: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execChildNonProj := assignExec(childNonProj.ID)
+	delegatedSub := insertSub("non-proj-delegated", childNonProj.ID, db.SourceParent, "", "")
+	if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "bot", ConversationID: execChildNonProj, SourceRequestID: delegatedSub.ID}); !errors.Is(err, errBotCaller) {
+		t.Fatalf("non-project delegated child: %v", err)
+	}
+	wakeSub := insertSub("non-proj-wake", botMain.ID, db.SourceWake, "web", "")
+	if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "bot", ConversationID: execBotMain, SourceRequestID: wakeSub.ID}); !errors.Is(err, errBotCaller) {
+		t.Fatalf("non-project wake: %v", err)
+	}
+	autoConv, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:non-proj-auto", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execAuto := assignExec(autoConv.ID)
+	if _, err := r.conn.ExecContext(ctx, "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES ('auto-1','bot','fixture','p','{}','UTC','reuse',1,1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.ExecContext(ctx, "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES ('non-proj-auto','auto-1','started',1,?)", autoConv.ID); err != nil {
+		t.Fatal(err)
+	}
+	autoSub := insertSub("non-proj-auto", autoConv.ID, db.SourceAutomation, "", "")
+	if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "bot", ConversationID: execAuto, SourceRequestID: autoSub.ID}); !errors.Is(err, errBotCaller) {
+		t.Fatalf("non-project automation: %v", err)
+	}
+	dreamConv, err := r.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: "chat:non-proj-dream", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execDream := assignExec(dreamConv.ID)
+	dreamSub := insertSub("non-proj-dream", dreamConv.ID, db.SourceDream, "", "")
+	if _, err := r.service.ToolProjectUpdateCaller(ctx, engine.TaskContext{BotID: "bot", ConversationID: execDream, SourceRequestID: dreamSub.ID}); !errors.Is(err, errBotCaller) {
+		t.Fatalf("non-project dream: %v", err)
+	}
+}
