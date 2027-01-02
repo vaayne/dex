@@ -129,11 +129,13 @@ func (l *Ledger) SetWorkdir(ctx context.Context, actor Actor, source string, t s
 		if err != nil {
 			return t, err
 		}
-		pending, err := l.q.CountPendingSessionExcluding(ctx, sqlc.CountPendingSessionExcludingParams{SessionID: conv.ID, ExcludeIds: string(ids)})
+		treePending, err := l.q.CountTaskTreePendingWork(ctx, sqlc.CountTaskTreePendingWorkParams{
+			SessionID: conv.ID, TaskID: t.ID, Generation: t.Generation, ExcludeIds: string(ids),
+		})
 		if err != nil {
 			return t, err
 		}
-		if counts.Decisions > 0 || counts.Workers > 0 || counts.Queued > 0 || counts.Processes > 0 || pending > 0 || conv.AbortPending != 0 {
+		if counts.Decisions > 0 || counts.Workers > 0 || counts.Queued > 0 || counts.Processes > 0 || treePending > 0 {
 			return t, ErrConflict
 		}
 		if err := l.setLocation(ctx, conv, c.Workdir); err != nil {

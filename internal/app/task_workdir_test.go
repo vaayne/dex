@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"encoding/json/v2"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,4 +174,116 @@ func TestTwoProjectsShareCoderAndParallelTasksKeepPinnedWorkdir(t *testing.T) {
 		t.Fatalf("reassigned task workdir = %+v, want %q", reassigned.Workdir, wt1)
 	}
 	assertSessionDir("A1 reassigned", *reassigned.ResponsibleSessionId, "local", wt1)
+}
+
+func TestTaskWorkdirBlockedByPendingChildWebInputDuringInReview(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	q := sqlc.New(conn)
+
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	requests := registerCLITestAPI(t, d, release)
+	d.setModel(t, "tool")
+
+	dir1, dir2 := t.TempDir(), t.TempDir()
+	otherDir1, otherDir2 := t.TempDir(), t.TempDir()
+
+	var task, other api.TaskSummary
+	d.must(t, "POST", "/api/tasks", map[string]any{
+		"assigneeBotId": "default", "title": "In-review child guard", "status": "in_progress",
+		"workdir": api.Workdir{RunnerID: "local", Path: dir1},
+	}, &task, 201)
+	d.must(t, "POST", "/api/tasks", map[string]any{
+		"assigneeBotId": "default", "title": "Unrelated task", "status": "ready",
+		"workdir": api.Workdir{RunnerID: "local", Path: otherDir1},
+	}, &other, 201)
+	waitQuiet(t, conn)
+	deliveryID := *task.ResponsibleSessionId
+
+	// Spawn a Child inheriting Task workdir (workdir_explicit = 0) and let it finish its first turn.
+	spawnArgs := taskJSON(t, map[string]string{
+		"title": "Inherited child", "message": "initial work", "provider": "faux", "modelId": "echo",
+	})
+	spawnTurn := uuid.NewV7().String()
+	d.must(t, "POST", sessionPath(deliveryID, "messages"), map[string]string{
+		"id": spawnTurn, "text": "session_new " + spawnArgs,
+	}, nil, 202)
+	var child childRef
+	spawnAnswer := waitAnswer(t, d, spawnTurn)
+	raw, ok := strings.CutPrefix(spawnAnswer, "tool: ")
+	if !ok || json.Unmarshal([]byte(raw), &child) != nil || child.ID == "" {
+		t.Fatalf("session_new failed: %s", spawnAnswer)
+	}
+	childID := child.conversation(t)
+	waitQuiet(t, conn)
+	childRow, err := q.GetSession(t.Context(), childID)
+	if err != nil || childRow.Cwd != dir1 || childRow.WorkdirExplicit != 0 {
+		t.Fatalf("child did not inherit Task workdir: %+v %v", childRow, err)
+	}
+
+	// Submit Task to in_review from its responsible delivery Session.
+	reviewArgs := taskJSON(t, map[string]string{
+		"id": task.Key, "status": "in_review", "result": "ready for review",
+	})
+	reviewTurn := uuid.NewV7().String()
+	d.must(t, "POST", sessionPath(deliveryID, "messages"), map[string]string{
+		"id": reviewTurn, "text": "task_update " + reviewArgs,
+	}, nil, 202)
+	waitAnswer(t, d, reviewTurn)
+	waitQuiet(t, conn)
+	var detail api.TaskDetail
+	d.must(t, "GET", "/api/tasks/"+task.Key, nil, &detail)
+	if detail.Task.Status != api.TaskStatusInReview {
+		t.Fatalf("task status = %s, want in_review", detail.Task.Status)
+	}
+
+	// Send a direct Web message to the inherited Child while the Task is in_review and hold it pending/executing.
+	d.must(t, "PUT", fmt.Sprintf("/api/bots/default/sessions/%d/settings", childID), map[string]string{
+		"provider": "cli-test-api", "modelId": "test-api",
+	}, nil)
+	webTurn := d.send(t, childID, "direct web follow-up during in_review")
+	<-requests // Child turn is now actively executing in dir1.
+
+	// Changing Task workdir while the Child's direct Web input is pending must be rejected with 409.
+	d.must(t, "PATCH", "/api/tasks/"+task.Key, map[string]any{
+		"workdir": api.Workdir{RunnerID: "local", Path: dir2},
+	}, nil, 409)
+	d.must(t, "GET", "/api/tasks/"+task.Key, nil, &detail)
+	if detail.Task.Workdir == nil || detail.Task.Workdir.Path != dir1 {
+		t.Fatalf("task workdir changed while child was pending: %+v", detail.Task.Workdir)
+	}
+
+	// Unrelated Task must still be editable without interference.
+	var otherUpdated api.TaskSummary
+	d.must(t, "PATCH", "/api/tasks/"+other.Key, map[string]any{
+		"workdir": api.Workdir{RunnerID: "local", Path: otherDir2},
+	}, &otherUpdated)
+	if otherUpdated.Workdir == nil || otherUpdated.Workdir.Path != otherDir2 {
+		t.Fatalf("unrelated task workdir = %+v, want %q", otherUpdated.Workdir, otherDir2)
+	}
+
+	// Once the Child's direct Web input completes, changing Task workdir succeeds.
+	close(release)
+	if state := waitSettled(t, conn, webTurn); !strings.HasPrefix(state, "done/") {
+		t.Fatalf("child web turn state = %s, want done/*", state)
+	}
+	var updated api.TaskSummary
+	d.must(t, "PATCH", "/api/tasks/"+task.Key, map[string]any{
+		"workdir": api.Workdir{RunnerID: "local", Path: dir2},
+	}, &updated)
+	if updated.Workdir == nil || updated.Workdir.Path != dir2 {
+		t.Fatalf("task workdir after child settled = %+v, want %q", updated.Workdir, dir2)
+	}
+	respRow, err := q.GetSession(t.Context(), deliveryID)
+	if err != nil || respRow.Cwd != dir2 {
+		t.Fatalf("responsible session cwd = %q, want %q (%v)", respRow.Cwd, dir2, err)
+	}
 }

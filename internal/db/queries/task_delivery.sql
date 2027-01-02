@@ -109,6 +109,30 @@ FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c 
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id NOT IN (SELECT value FROM json_each(@exclude_ids));
 
+-- name: CountTaskTreePendingWork :one
+-- Pending submissions, pending aborts, and active command processes on the responsible Session,
+-- sessions bound to the current Task generation, and all descendant child Sessions.
+WITH RECURSIVE tree(id) AS (
+  SELECT CAST(@session_id AS INTEGER)
+  UNION
+  SELECT i_s.session_id FROM task_inputs i
+  JOIN submissions i_s ON i_s.id = i.submission_id
+  WHERE i.task_id = @task_id AND i.generation = @generation
+  UNION
+  SELECT c.id FROM sessions c JOIN tree t ON c.parent_id = t.id
+)
+SELECT CAST(
+  (SELECT count(*) FROM submissions s
+   WHERE s.session_id IN (SELECT id FROM tree)
+     AND s.status = 'pending'
+     AND s.id NOT IN (SELECT value FROM json_each(@exclude_ids)))
+  + (SELECT count(*) FROM sessions c
+     WHERE c.id IN (SELECT id FROM tree) AND c.abort_pending <> 0)
+  + (SELECT count(*) FROM monitors m
+     WHERE m.session_id IN (SELECT id FROM tree)
+       AND m.kind = 'command' AND m.state IN ('starting', 'running'))
+AS INTEGER);
+
 -- name: ListTaskWaitMonitors :many
 SELECT m.* FROM monitors m
 JOIN task_inputs i ON i.submission_id = m.source_submission_id

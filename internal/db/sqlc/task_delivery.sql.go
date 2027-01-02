@@ -134,6 +134,50 @@ func (q *Queries) ClearTaskAcceptance(ctx context.Context, arg ClearTaskAcceptan
 	return i, err
 }
 
+const countTaskTreePendingWork = `-- name: CountTaskTreePendingWork :one
+WITH RECURSIVE tree(id) AS (
+  SELECT CAST(?1 AS INTEGER)
+  UNION
+  SELECT i_s.session_id FROM task_inputs i
+  JOIN submissions i_s ON i_s.id = i.submission_id
+  WHERE i.task_id = ?2 AND i.generation = ?3
+  UNION
+  SELECT c.id FROM sessions c JOIN tree t ON c.parent_id = t.id
+)
+SELECT CAST(
+  (SELECT count(*) FROM submissions s
+   WHERE s.session_id IN (SELECT id FROM tree)
+     AND s.status = 'pending'
+     AND s.id NOT IN (SELECT value FROM json_each(?4)))
+  + (SELECT count(*) FROM sessions c
+     WHERE c.id IN (SELECT id FROM tree) AND c.abort_pending <> 0)
+  + (SELECT count(*) FROM monitors m
+     WHERE m.session_id IN (SELECT id FROM tree)
+       AND m.kind = 'command' AND m.state IN ('starting', 'running'))
+AS INTEGER)
+`
+
+type CountTaskTreePendingWorkParams struct {
+	SessionID  int64  `json:"session_id"`
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	ExcludeIds any    `json:"exclude_ids"`
+}
+
+// Pending submissions, pending aborts, and active command processes on the responsible Session,
+// sessions bound to the current Task generation, and all descendant child Sessions.
+func (q *Queries) CountTaskTreePendingWork(ctx context.Context, arg CountTaskTreePendingWorkParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTaskTreePendingWork,
+		arg.SessionID,
+		arg.TaskID,
+		arg.Generation,
+		arg.ExcludeIds,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countTaskWork = `-- name: CountTaskWork :one
 SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
