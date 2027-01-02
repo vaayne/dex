@@ -14,11 +14,13 @@ import {
   Link,
   useLocation,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import { errorText, queryClient } from "./lib/queries";
 import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
+import { QuickAskPage } from "./routes/quick-ask";
 import { SessionPage } from "./routes/session";
 import type { BotIntegrationSection } from "./components/integration-tabs";
 import { AppProvider } from "./lib/app-state";
@@ -80,9 +82,23 @@ function Missing({ title, description }: { title: string; description: string })
   );
 }
 
+function RootLayout() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+
+  if (pathname === "/quick-ask") return <QuickAskPage />;
+
+  return <Shell />;
+}
+
 const root = createRootRoute({
-  component: Shell,
+  component: RootLayout,
   notFoundComponent: () => <Missing title="Page not found" description="dex has no page at this address." />,
+});
+
+const quickAsk = createRoute({
+  getParentRoute: () => root,
+  path: "/quick-ask",
+  component: () => null,
 });
 
 // The pages of a bot share its tabs. The bot pane draws the main timeline itself.
@@ -562,7 +578,8 @@ const index = createRoute({
           // WebKit can give the local workspace scheme an opaque origin.
           (saved.origin === "null" && saved.protocol === protocol && saved.host === host)) &&
         !saved.pathname.startsWith("//") &&
-        saved.pathname !== "/"
+        saved.pathname !== "/" &&
+        saved.pathname !== "/quick-ask"
       ) {
         throw redirect({ href: saved.pathname + saved.search, replace: true });
       }
@@ -575,6 +592,7 @@ const index = createRoute({
 const router = createRouter({
   defaultPreload: "intent",
   routeTree: root.addChildren([
+    quickAsk,
     botPages.addChildren([
       home,
       session,

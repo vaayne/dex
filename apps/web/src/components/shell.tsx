@@ -39,7 +39,7 @@ import {
   useNativeOverlayCount,
   useNativeBackOverlay,
 } from "../lib/native-host";
-import { putMainSessionDraft } from "../lib/session-draft";
+import { putMainSessionDraft, putSessionDraft } from "../lib/session-draft";
 import { ShellContext } from "./page";
 import { CreateProjectDialog } from "./project-nav";
 import { Sidebar, sidebarWidth } from "./sidebar";
@@ -475,11 +475,22 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
 
   const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
 
+  const receiveSessionDraft = useEffectEvent(
+    (payload: { botId: string; sessionId: number; draft: string }) => {
+      putSessionDraft(payload.botId, payload.sessionId, payload.draft);
+      void router.navigate({
+        to: "/b/$botId/s/$sessionId",
+        params: { botId: payload.botId, sessionId: String(payload.sessionId) },
+      });
+    },
+  );
+
   useEffect(() => {
     if (thinShell)
       return listenToThinShell((href) => void router.navigate({ href, replace: true }), {
         onBack: receiveBack,
         onShare: receiveShare,
+        onSessionDraft: receiveSessionDraft,
         onCommand: receiveCommand,
         onReady: () => {
           resendBadge();

@@ -17,20 +17,26 @@ import (
 
 // Keep the flat inset and keyboard keys for clients that predate capabilities.
 type hostCapabilitiesPayload struct {
-	TrafficLightWidth     *core.Points `json:"trafficLightWidth,omitempty"`
-	TitlebarHeight        *core.Points `json:"titlebarHeight,omitempty"`
-	Top                   core.Points  `json:"top"`
-	Right                 core.Points  `json:"right"`
-	Bottom                core.Points  `json:"bottom"`
-	Left                  core.Points  `json:"left"`
-	Keyboard              core.Points  `json:"keyboard"`
-	Touch                 bool         `json:"touch"`
-	DynamicType           float32      `json:"dynamicType"`
-	RevealArtifact        bool         `json:"revealArtifact"`
-	SameDeviceDesktop     bool         `json:"sameDeviceDesktop"`
-	DirectDesktopExternal bool         `json:"directDesktopExternal"`
-	HTMLPreview           bool         `json:"htmlPreview"`
-	ArtifactViewer        bool         `json:"artifactViewer"`
+	TrafficLightWidth      *core.Points `json:"trafficLightWidth,omitempty"`
+	TitlebarHeight         *core.Points `json:"titlebarHeight,omitempty"`
+	Top                    core.Points  `json:"top"`
+	Right                  core.Points  `json:"right"`
+	Bottom                 core.Points  `json:"bottom"`
+	Left                   core.Points  `json:"left"`
+	Keyboard               core.Points  `json:"keyboard"`
+	Touch                  bool         `json:"touch"`
+	DynamicType            float32      `json:"dynamicType"`
+	RevealArtifact         bool         `json:"revealArtifact"`
+	SameDeviceDesktop      bool         `json:"sameDeviceDesktop"`
+	DirectDesktopExternal  bool         `json:"directDesktopExternal"`
+	HTMLPreview            bool         `json:"htmlPreview"`
+	ArtifactViewer         bool         `json:"artifactViewer"`
+	SwitchWorkspace        bool         `json:"switchWorkspace"`
+	LocalWorkspace         bool         `json:"localWorkspace"`
+	EmbeddedDesktopViewer  bool         `json:"embeddedDesktopViewer"`
+	TailRemoteRecall       bool         `json:"tailRemoteRecall"`
+	NativeArtifactDownload bool         `json:"nativeArtifactDownload"`
+	NativeOAuth            bool         `json:"nativeOAuth"`
 }
 
 func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayload {
@@ -44,6 +50,10 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayl
 		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touch,
 		RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
 		DirectDesktopExternal: android, HTMLPreview: preview, ArtifactViewer: artifactViewerSupported(cx),
+		SwitchWorkspace: true, LocalWorkspace: local,
+		EmbeddedDesktopViewer: env.OS() == core.OSMacOS || env.OS() == core.OSIOS || android,
+		TailRemoteRecall:      android || env.OS() == core.OSIOS,
+		NativeArtifactDownload: true, NativeOAuth: true,
 	}
 	if env.OS() == core.OSMacOS {
 		tb := desktop.TitleBar(cx)
@@ -60,6 +70,7 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayl
 type nativeAppInfo struct {
 	Version   string `json:"version"`
 	Build     string `json:"build,omitempty"`
+	Platform  string `json:"platform,omitempty"`
 	Managed   string `json:"managed"`
 	Store     string `json:"store,omitempty"`
 	Available string `json:"available,omitempty"`

@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { createSessionMutation } from "../api/generated/@tanstack/react-query.gen";
-import { Button } from "./ui/button";
-import { Field, Input } from "./form";
 import { WorkspaceSettings } from "./workspace-settings";
-import { FramedPage } from "./page";
+import { TokenSignInFields, WorkspaceAccessCard } from "./workspace-access";
 import { errorText } from "../lib/queries";
 
 /** Shown when dex requires the access token. A correct token sets the session cookie. */
@@ -14,41 +12,19 @@ export function SignIn() {
   const error = signIn.error ? errorText(signIn.error) : undefined;
 
   return (
-    <FramedPage title="Sign in to dex">
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          signIn.mutate({ body: { token: token.trim() } });
-        }}
-      >
-        <Field
-          label="Access token"
-          hint="Run dex token on the host, or use DEX_TOKEN if configured."
+    <main className="flex min-h-dvh w-full flex-col items-center justify-center gap-4 bg-background p-4 sm:p-6">
+      <WorkspaceAccessCard title="Sign in to dex" subtitle={window.location.host || undefined}>
+        <TokenSignInFields
+          token={token}
+          onTokenChange={setToken}
+          onSubmit={() => signIn.mutate({ body: { token: token.trim() } })}
+          pending={signIn.isPending}
           error={error}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              className="pointer-coarse:text-base"
-              type="password"
-              autoComplete="current-password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              required
-            />
-          )}
-        </Field>
-        <div>
-          <Button type="submit" disabled={signIn.isPending || token.trim() === ""}>
-            Sign in
-          </Button>
-        </div>
-      </form>
-
-      <WorkspaceSettings />
-    </FramedPage>
+        />
+      </WorkspaceAccessCard>
+      <div className="w-full max-w-md">
+        <WorkspaceSettings />
+      </div>
+    </main>
   );
 }

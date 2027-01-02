@@ -6,6 +6,7 @@ import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import {
+  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -92,6 +93,16 @@ import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button } from "../components/ui/button";
 import { cn, newId } from "../lib/utils";
 
+export type QuickAskHandoff = {
+  openBot: (botId: string) => void;
+  openSession: (botId: string, sessionId: number, draft?: string) => void;
+  openTask: (taskKey: string) => void;
+  openArtifact: (artifactId: string, version?: number) => void;
+  openBoard: () => void;
+};
+
+export const QuickAskHandoffContext = createContext<QuickAskHandoff | null>(null);
+
 const welcomeLinkClass =
   "flex h-full flex-col gap-1 px-4 py-3 text-sm text-foreground focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -124,15 +135,27 @@ export function MainTimeline({
   settings,
   visible = true,
   mainId,
+  mode = "default",
 }: {
   settings: Settings;
   visible?: boolean;
   mainId?: number;
+  mode?: "default" | "quick-ask";
 }) {
   const botId = useBotId();
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: !mainId });
 
-  if (mainId) return <Session key={mainId} sessionId={mainId} settings={settings} main visible={visible} />;
+  if (mainId)
+    return (
+      <Session
+        key={mainId}
+        sessionId={mainId}
+        settings={settings}
+        main
+        visible={visible}
+        surfaceMode={mode}
+      />
+    );
 
   return main.isPending ? (
     <MainPane>
@@ -143,7 +166,14 @@ export function MainTimeline({
       <Failure title="Could not open the timeline" error={main.error} retry={() => void main.refetch()} />
     </MainPane>
   ) : (
-    <Session key={main.data.id} sessionId={main.data.id} settings={settings} main visible={visible} />
+    <Session
+      key={main.data.id}
+      sessionId={main.data.id}
+      settings={settings}
+      main
+      visible={visible}
+      surfaceMode={mode}
+    />
   );
 }
 
@@ -181,19 +211,23 @@ function Session({
   main = false,
   visible = true,
   readOnly = false,
+  surfaceMode = "default",
 }: {
   sessionId: number;
   settings: Settings;
   main?: boolean;
   visible?: boolean;
   readOnly?: boolean;
+  surfaceMode?: "default" | "quick-ask";
 }) {
   const botId = useBotId();
+  const quickAsk = surfaceMode === "quick-ask";
+  const quickAskHandoff = useContext(QuickAskHandoffContext);
   const previewVisible = useContext(ArtifactPreviewVisibility) && visible;
   const chatWidth = useChatWidth();
 
   const { session, state, setState, previewItems, queued, setQueued, connection, streamError, reconnect } =
-    useSessionStream(sessionId, main);
+    useSessionStream(sessionId, main, !quickAsk || visible);
 
   const hasSession = Boolean(session.data) && !session.isPlaceholderData;
   const confirmedSession = hasSession ? session.data : undefined;
@@ -809,6 +843,13 @@ function Session({
             onSuccess: async (created) => {
               failedFork.current = null;
 
+              if (quickAsk && quickAskHandoff) {
+                await refreshSessions(botId);
+                quickAskHandoff.openSession(botId, created.sessionId, text || undefined);
+
+                return;
+              }
+
               if (text) putSessionDraft(botId, created.sessionId, text);
 
               await refreshSessions(botId);
@@ -882,14 +923,14 @@ function Session({
   });
 
   useEffect(() => {
-    if (!visible || !hasSession || eventSession) return;
+    if (!visible || !hasSession || eventSession || quickAsk) return;
 
     // Let the focused control consume Escape before the chat handles it.
     const onKeyDown = (event: KeyboardEvent) => stopFromKeyboard(event);
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [visible, hasSession, eventSession]);
+  }, [visible, hasSession, eventSession, quickAsk]);
 
   function toggleComposer() {
     if (!pendingKey) return;
