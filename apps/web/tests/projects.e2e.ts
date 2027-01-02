@@ -160,7 +160,7 @@ test("Project settings preserve drafts, isolate saves, browse workdirs, and prop
     const chat = "/b/coordinator/s/" + a.mainSessionId;
     await page.goto(chat);
     await page.getByRole("button", { name: /^Show sidebar/ }).click();
-    await page.getByRole("link", { name: "Project settings for Aurora" }).click();
+    await page.getByRole("link", { name: "Project settings for Aurora", exact: true }).click();
     const settingsPath = "/projects/" + a.id + "/settings";
     await page.waitForURL(settingsPath);
     const name = page.getByLabel("Project name", { exact: true });
@@ -206,7 +206,7 @@ test("Project settings preserve drafts, isolate saves, browse workdirs, and prop
     await desc.fill("North description");
     await instructions.fill("Check the sky");
     await page.setViewportSize({ width: 1440, height: 900 });
-    const other = page.getByRole("link", { name: "Project settings for Boreal" });
+    const other = page.getByRole("link", { name: "Project settings for Boreal", exact: true });
     const prompt = page.waitForEvent("dialog");
     page.once("dialog", (dialog) => dialog.dismiss());
     await other.click();

@@ -17,7 +17,7 @@ import { preloadCoreRoutes } from "../lib/route-preload";
 import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
+import { getMainSessionOptions, getProjectOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { NotificationsEvent } from "../api/generated/types.gen";
 import { NavigationContext, useNavigationModel, useNavigation } from "../lib/navigation-model";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
@@ -227,10 +227,33 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const boardAttentionInWeb = boardRoot || (chat && (isMobile || dockedBoard));
   const navAttention = boardAttentionInWeb ? 0 : attentionCount;
 
+  const rawProjectSettingsId = path.match(/^\/projects\/([^/]+)\/settings\/?$/)?.[1];
+
+  const projectSettingsId = rawProjectSettingsId
+    ? (() => {
+        try {
+          return decodeURIComponent(rawProjectSettingsId);
+        } catch {
+          return rawProjectSettingsId;
+        }
+      })()
+    : undefined;
+
+  // Read the cached project loaded by ProjectSettingsPage so cold-open Back matches header Back without extra requests.
+  const { data: projectSettings } = useQuery({
+    ...getProjectOptions({ path: { projectId: projectSettingsId ?? "" } }),
+    enabled: false,
+  });
+
   const taskReturn = taskDetail ? work.drawerReturn : null;
   const returnHref = taskReturn ?? location.state.returnTo;
   const samePathReturn = returnHref?.split("?")[0] === path;
-  const fallbackParent = parentRoute(path, searchStr);
+
+  const fallbackParent =
+    projectSettingsId && projectSettings?.mainSessionId
+      ? `/b/coordinator/s/${projectSettings.mainSessionId}`
+      : parentRoute(path, searchStr);
+
   const backTarget = returnHref ?? fallbackParent;
 
   const goBack = useCallback(() => {

@@ -86,6 +86,8 @@ export function backLabel(href: string): string {
 
   if (pathname === "/artifacts") return "Back to Artifacts";
 
+  if (/^\/b\/coordinator\/s\/\d+$/.test(pathname)) return "Back to project chat";
+
   if (/^\/b\/[^/]+$/.test(pathname)) return "Back to chat";
 
   return "Back";

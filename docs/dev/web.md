@@ -190,15 +190,15 @@ appearance, authentication, shares, Back, haptics, and other host services.
 - Use `dex-native-command` for workspace Search, Board search, the sidebar and
   Board rail toggles, Settings, Board, and New Session. Back closes the top Web overlay
   first. If no overlay is open, Back on a subpage opens its parent route.
-- Use the keyboard height from `dex-native-geometry` to hide the phone tabs.
+- Read the keyboard height from `dex-native-geometry`.
   On macOS, use the optional title bar height above the sidebar and the
   traffic light width beside the title bar when the sidebar is hidden.
   Clear the measurements on the next handshake.
 
 - Read host actions with `useHostFeatures()`. The first complete
   `dex-native-geometry` event replaces the user agent defaults until the
-  next handshake. Design lint limits reads of the platform, shell, and
-  navigation mode to the bridge, Shell, and workspace settings.
+  next handshake. Design lint limits reads of the platform and shell to the
+  bridge, Shell, and workspace settings.
 
 ## CLI quota
 

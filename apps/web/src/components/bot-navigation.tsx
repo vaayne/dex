@@ -93,9 +93,8 @@ export function SessionCreation({
   bots,
   onClose,
   open,
-  menu = false,
   allowTask = false,
-}: SessionProps & { bots: Bot[]; menu?: boolean; allowTask?: boolean }) {
+}: SessionProps & { bots: Bot[]; allowTask?: boolean }) {
   const target = useCreationTarget(bots, botId, projectId);
   const [task, setTask] = useState(false);
 
@@ -118,8 +117,6 @@ export function SessionCreation({
         onCreated={onClose}
       />
     );
-
-    if (menu) return taskForm;
 
     return (
       <AdaptiveOverlay
@@ -145,7 +142,7 @@ export function SessionCreation({
   const submit = (
     <Button
       aria-label={
-        menu || allowTask
+        allowTask
           ? "New session · " + (bot?.settingsReadOnly ? project.name : (bot?.name ?? "Choose Bot"))
           : undefined
       }
@@ -155,20 +152,6 @@ export function SessionCreation({
       New session
     </Button>
   );
-
-  if (menu)
-    return (
-      <div className="grid min-w-0 gap-4 p-1">
-        {fields}
-        <CreationActions>
-          <Button variant="secondary" disabled={disabled} onClick={() => setTask(true)}>
-            New task
-          </Button>
-          {submit}
-        </CreationActions>
-        {create.error ? <Failure title="Could not create session" error={create.error} /> : null}
-      </div>
-    );
 
   return (
     <AdaptiveOverlay

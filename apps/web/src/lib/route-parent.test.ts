@@ -56,6 +56,7 @@ test("backLabel describes the resolved return target clearly", () => {
   expect(backLabel("/integrations?section=plugins")).toBe("Back to Plugins");
   expect(backLabel("/integrations/events/e1")).toBe("Back to Event");
   expect(backLabel("/automations?bot=dex")).toBe("Back to Automations");
+  expect(backLabel("/b/coordinator/s/42")).toBe("Back to project chat");
   expect(backLabel("/b/dex")).toBe("Back to chat");
   expect(backLabel("/b/dex/s/9")).toBe("Back");
 });

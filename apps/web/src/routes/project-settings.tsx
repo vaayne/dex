@@ -17,12 +17,12 @@ import { Field, Input } from "../components/form";
 import { InstructionsEditorView } from "../components/instructions-editor";
 import { FramedPage, Panel, Section, ShellContext } from "../components/page";
 import { projectRoute } from "../components/project-nav";
-import { Button, buttonVariants } from "../components/ui/button";
+import { Button } from "../components/ui/button";
 import { StatusBadge } from "../components/ui/status-badge";
 import { WorkdirDialog, projectRunnerChoices, runnerName, useProjectRunners } from "../components/workdir";
 import { useApp } from "../lib/app-state";
 import { instructionsLimit } from "../lib/instructions";
-import { useNativeOverlayCount } from "../lib/native-host";
+import { closeTopNativeOverlay, useNativeOverlayCount } from "../lib/native-host";
 import { ChannelAccountEditor } from "./channels";
 
 function titleCase(id: string): string {
@@ -89,7 +89,10 @@ export function ProjectSettingsPage() {
       <Link
         {...projectRoute(project.mainSessionId)}
         aria-label="Back to project chat"
-        className={buttonVariants({ variant: "ghost", size: "icon" })}
+        onClick={(event) => {
+          if (closeTopNativeOverlay()) event.preventDefault();
+        }}
+        className="flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring lg:pointer-fine:size-8"
       >
         <ArrowLeft />
       </Link>
@@ -185,6 +188,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
 
   function editDetail(key: "name" | "description", value: string) {
     const next: DetailDraft = { ...detailsDraft, [key]: value };
+
     const writing =
       writingDetailsRef.current ||
       (detailsMutation.isPending && detailsMutation.variables?.body?.[key] !== undefined);
@@ -232,6 +236,7 @@ function ProjectSettingsContent({ project }: { project: Project }) {
     } finally {
       writingDetailsRef.current = false;
     }
+
     setDetailsDraft((current) => {
       const remaining: DetailDraft = { ...current };
 

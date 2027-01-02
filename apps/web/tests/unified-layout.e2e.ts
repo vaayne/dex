@@ -12,6 +12,7 @@ import {
   getMainSession,
   listBots,
   listProjects,
+  listSessions,
   listTasks,
   sendMessage,
   setSessionSettings,
@@ -168,34 +169,84 @@ test("macOS OS geometry insets clear titlebar, drawer, and fullscreen Remote Des
 test("280px docked SessionRail header does not overflow with unread count and coarse pointer", async ({
   app,
   browser,
-  screen,
 }) => {
-  await browser.addInitScript(() => {
-    const matchMedia = window.matchMedia.bind(window);
-    window.matchMedia = (query) => matchMedia(query.replace("(pointer: coarse)", "(min-width: 0px)"));
-    localStorage.setItem("dex-chat-session-rail-width", "280");
-    localStorage.setItem("dex-chat-session-rail", "open");
-  });
-  await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/b/default");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
 
-  const rail = screen.getByTestId("session-rail");
-  await expect(rail).toBeVisible();
-
-  const overflow = await browser.evaluate(() => {
-    const header = document.querySelector<HTMLElement>(".dex-session-rail-header");
-    const railEl = document.querySelector<HTMLElement>("#chat-session-rail");
-
-    return {
-      railWidth: railEl?.getBoundingClientRect().width ?? 0,
-      headerScroll: header?.scrollWidth ?? 0,
-      headerClient: header?.clientWidth ?? 0,
-    };
+  const { data: railBot } = await createBot({
+    client,
+    body: {
+      name: "Rail Coarse " + randomUUID().slice(0, 6),
+      provider: "faux",
+      modelId: "tool",
+      thinkingLevel: "off",
+    },
+    throwOnError: true,
   });
 
-  expect(overflow.railWidth).toBeLessThanOrEqual(282);
-  expect(overflow.headerScroll).toBeLessThanOrEqual(overflow.headerClient + 1);
-  await expect(rail.getByRole("combobox", "Filter Board by Bot")).toBeVisible();
+  const { data: review } = await createTask({
+    client,
+    body: { title: "Unread rail badge probe", status: "in_progress", assigneeBotId: railBot.id! },
+    throwOnError: true,
+  });
+
+  await sendMessage({
+    client,
+    path: { botId: railBot.id!, sessionId: review.responsibleSessionId! },
+    body: {
+      id: randomUUID(),
+      text: `task_update ${JSON.stringify({ id: review.key, status: "in_review", result: "Ready for review" })}`,
+    },
+    throwOnError: true,
+  });
+
+  await expect
+    .poll(async () => (await getBoardAttention({ client, throwOnError: true })).data.attentionCount ?? 0, {
+      timeout: 15_000,
+    })
+    .toBeGreaterThanOrEqual(1);
+
+  const chromiumBrowser = await chromium.launch();
+
+  try {
+    const context = await chromiumBrowser.newContext({
+      viewport: { width: 1280, height: 800 },
+      hasTouch: true,
+    });
+
+    await context.addInitScript(() => {
+      localStorage.setItem("dex-chat-session-rail-width", "280");
+      localStorage.setItem("dex-chat-session-rail", "open");
+    });
+
+    const page = await context.newPage();
+    await page.goto(`${origin}/b/${railBot.id}`);
+
+    expect(await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches)).toBe(true);
+
+    const rail = page.getByTestId("session-rail");
+    await rail.waitFor({ state: "visible" });
+    const markRead = rail.locator(".dex-session-rail-header").getByRole("button", { name: /^Mark .* read/ });
+    await markRead.waitFor({ state: "visible" });
+
+    const overflow = await page.evaluate(() => {
+      const header = document.querySelector<HTMLElement>(".dex-session-rail-header");
+      const railEl = document.querySelector<HTMLElement>("#chat-session-rail");
+
+      return {
+        railWidth: railEl?.getBoundingClientRect().width ?? 0,
+        headerScroll: header?.scrollWidth ?? 0,
+        headerClient: header?.clientWidth ?? 0,
+      };
+    });
+
+    expect(overflow.railWidth).toBeLessThanOrEqual(282);
+    expect(overflow.headerScroll).toBeLessThanOrEqual(overflow.headerClient + 1);
+    await rail.getByRole("combobox", { name: "Filter Board by Bot" }).waitFor({ state: "visible" });
+  } finally {
+    await chromiumBrowser.close();
+  }
 });
 
 test("shared /bots shows Main previews, sorts by activity, searches previews, and tracks unread", async ({
@@ -308,7 +359,7 @@ test("multi-level Back preserves Projects -> Project Main -> Board -> Task and d
   await screen.getByRole("button", "Back to Board", { exact: true }).click();
   await expect(browser).toHaveURL(`/board?project=${project.id}`);
 
-  await screen.getByRole("button", "Back", { exact: true }).click();
+  await screen.getByRole("button", "Back to project chat", { exact: true }).click();
   await expect(browser).toHaveURL(`/b/coordinator/s/${project.mainSessionId}`);
 
   await screen.getByRole("button", "Back to Projects", { exact: true }).click();
@@ -410,17 +461,55 @@ test("Bot, Project, Session, and Task creation drafts survive 1023 <-> 1024 with
     )
     .toBe(1);
 
-  // 3. Session creation hoisted in BotLayout
-  await browser.setViewport({ width: 1023, height: 768 });
-  await app.open("/b/default");
-  await screen.getByRole("button", "Board", { exact: true }).click();
-  await screen.getByRole("dialog", "Board").getByRole("button", "New task or session").click();
-  const sessionDialog = screen.getByRole("dialog", "New session");
-  await expect(sessionDialog).toBeVisible();
-  await browser.setViewport({ width: 1024, height: 768 });
-  await expect(sessionDialog).toBeVisible();
-  await sessionDialog.getByRole("button", /^New session · /).click();
-  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  // 3. Session creation hoisted in BotLayout (isolated Bot, single POST / single session)
+  const { data: sessionBot } = await createBot({
+    client,
+    body: {
+      name: "Resize Session " + randomUUID().slice(0, 6),
+      provider: "faux",
+      modelId: "echo",
+      thinkingLevel: "off",
+    },
+    throwOnError: true,
+  });
+
+  let sessionPosts = 0;
+  const sessionRoute = `**/api/bots/${sessionBot.id}/sessions`;
+  await browser.route(sessionRoute, async (route) => {
+    if (route.request.method === "POST") sessionPosts++;
+    await route.continue();
+  });
+
+  try {
+    await browser.setViewport({ width: 1023, height: 768 });
+    await app.open(`/b/${sessionBot.id}`);
+    await screen.getByRole("button", "Board", { exact: true }).click();
+    await screen.getByRole("dialog", "Board").getByRole("button", "New task or session").click();
+    const sessionDialog = screen.getByRole("dialog", "New session");
+    await expect(sessionDialog).toBeVisible();
+    await browser.setViewport({ width: 1024, height: 768 });
+    await expect(sessionDialog).toBeVisible();
+    await sessionDialog.getByRole("button", /^New session · /).click();
+    await expect(browser).toHaveURL(new RegExp(`/b/${sessionBot.id}/s/\\d+$`));
+    expect(sessionPosts).toBe(1);
+
+    const createdSessionId = Number(new URL(await browser.url()).pathname.split("/").at(-1));
+    await sendMessage({
+      client,
+      path: { botId: sessionBot.id!, sessionId: createdSessionId },
+      body: { id: randomUUID(), text: "Verify single session" },
+      throwOnError: true,
+    });
+    await expect
+      .poll(async () =>
+        (
+          await listSessions({ client, path: { botId: sessionBot.id! }, throwOnError: true })
+        ).data.sessions.map((s) => s.id),
+      )
+      .toEqual([createdSessionId]);
+  } finally {
+    await browser.unroute(sessionRoute);
+  }
 
   // 4. Task creation stably mounted in Board
   await browser.setViewport({ width: 1023, height: 768 });
@@ -554,6 +643,57 @@ test("T-351 Project Settings reuse and Coordinator read-only isolation work in b
   await expect(browser.locator("html")).toHaveAttribute("data-layout", "desktop");
   await expect(screen.getByRole("heading", project.name, { exact: true })).toBeVisible();
   await expect(screen.getByLabel("Project instructions")).toHaveValue("Project rule");
+});
+
+test("cold-open Project Settings uses the same Back target for header Back and native system Back", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
+      configurable: true,
+    });
+    Object.assign(window, { __dexHostToken: "project-back", dexHost: { postMessage() {} } });
+  });
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: "Cold Back " + randomUUID().slice(0, 6) },
+    throwOnError: true,
+  });
+
+  const projectMain = `/b/coordinator/s/${project.mainSessionId}`;
+  const settingsPath = `/projects/${project.id}/settings`;
+
+  const nativeBack = () =>
+    browser.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("dex-native-back", { detail: { token: "project-back" } }));
+    });
+
+  // 1. Header Back on cold-open navigates to Project Main.
+  await app.open(settingsPath);
+  await screen.getByRole("heading", project.name, { exact: true }).waitFor();
+  await screen.getByRole("link", "Back to project chat").click();
+  await expect(browser).toHaveURL(projectMain);
+
+  // 2. Native system Back on cold-open navigates to the exact same Project Main, which is a root.
+  await app.open(settingsPath);
+  await screen.getByRole("heading", project.name, { exact: true }).waitFor();
+  await nativeBack();
+  await expect(browser).toHaveURL(projectMain);
+  await nativeBack();
+  await expect(browser).toHaveURL(projectMain);
+
+  // 3. Missing project falls back to /projects when no Project Main exists.
+  await app.open("/projects/missing/settings");
+  await screen.getByRole("button", "Try again").waitFor();
+  await nativeBack();
+  await expect(browser).toHaveURL("/projects");
 });
 
 for (const ua of [
