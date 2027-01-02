@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/vaayne/dex/harness/ai"
 	"github.com/vaayne/dex/internal/dexoar"
@@ -469,16 +470,28 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	var doneOnce sync.Once
 	closeDone := func() { doneOnce.Do(func() { close(doneCh) }) }
 
+	var lateOpenHandle *dexOARHandle
 	defer func() {
-		if !handleReady {
-			closeDone()
-			if handle != nil {
-				handle.setEventSink(nil)
-				_ = handle.close(ctx)
-			}
-			if pool != nil && slot != nil && poolSlotHeld {
+		if handleReady {
+			return
+		}
+		closeDone()
+		if handle != nil {
+			handle.setEventSink(nil)
+		}
+		if pool != nil && slot != nil && poolSlotHeld {
+			if lateOpenHandle != nil {
+				pool.abortTurnOpen(ctx, ownerRef, slot, lateOpenHandle)
+			} else {
 				pool.abortTurnOpen(ctx, ownerRef, slot)
 			}
+		}
+		if lateOpenHandle != nil {
+			if pool == nil || slot == nil || !poolSlotHeld {
+				_ = lateOpenHandle.close(context.WithoutCancel(ctx))
+			}
+		} else if handle != nil {
+			_ = handle.close(ctx)
 		}
 	}()
 
@@ -521,6 +534,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 	if !reused {
 		openParams := dexoar.OpenParams{
+			HandleID:  uuid.NewV4().String(),
 			RuntimeID: b.Runtime,
 			Cwd:       b.Cwd,
 			Model:     target.Model.ModelID,
@@ -570,6 +584,12 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 
 		res, err := api.OpenSession(ctx, openParams, handle.dispatchEvent)
 		if err != nil {
+			if shouldCleanLateDexOAROpen(ctx, err) {
+				// The daemon may still finish OpenSession after ctx cancellation;
+				// close the preallocated handle ID under the slot closing barrier.
+				handle.handleID = openParams.HandleID
+				lateOpenHandle = handle
+			}
 			// The open RPC can have an unknown result. It carries no input.
 			if isDexOARSessionInUse(err) {
 				// Another writer owns the thread: never rotate the binding or replay input.

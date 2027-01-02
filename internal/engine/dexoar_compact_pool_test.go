@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -338,57 +339,67 @@ func TestDexOARPoolCompactBusyDuringOpening(t *testing.T) {
 
 func TestDexOARPoolHotCompactBridgeTokenAndTurnOverlap(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	p := newDexOARPool()
-	ref := Ref{BotID: "bot", ID: 12}
-	fp := dexOARFingerprint{runnerID: "local", runtime: "codex", cwd: "/w", externalID: "sess-1", bridgeCommand: "cmd", bridgeURL: "http://b", bridgeToken: "tok-1"}
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		p := newDexOARPool()
+		ref := Ref{BotID: "bot", ID: 12}
+		fp := dexOARFingerprint{runnerID: "local", runtime: "codex", cwd: "/w", externalID: "sess-1", bridgeCommand: "cmd", bridgeURL: "http://b", bridgeToken: "tok-1"}
 
-	slot, _, _, err := p.acquireForTurn(ctx, ref, "conn", fp, false)
-	if err != nil || slot == nil {
-		t.Fatal("acquireForTurn failed", err)
-	}
-	h := poolTestHandle(nil, "conn", "h1", "sess-1", "/w")
-	h.fp = fp
-	if !p.completeTurnOpen(ctx, ref, slot, h, false) {
-		t.Fatal("completeTurnOpen failed")
-	}
-	_ = p.releaseTurn(ctx, ref, slot, h, true)
-
-	cslot, ch, cold, err := p.acquireForCompact(ctx, ref, "conn", "local", "codex", "/w", "sess-1", false)
-	if err != nil || cold || ch != h {
-		t.Fatalf("warm compact acquire = (%p, %p, %v, %v)", cslot, ch, cold, err)
-	}
-
-	type turnRes struct {
-		tok string
-		h   *dexOARHandle
-		red bool
-	}
-	turnCh := make(chan turnRes, 1)
-	go func() {
-		// Mirrors GrantCLIMCP (bridgeToken) followed by runDexOAR (acquireForTurn).
-		tok := p.bridgeToken(ctx, ref, "cmd", "http://b")
-		_, th, reused, _ := p.acquireForTurn(ctx, ref, "conn", fp, false)
-		turnCh <- turnRes{tok, th, reused}
-	}()
-
-	select {
-	case tr := <-turnCh:
-		t.Fatalf("turn returned before hot compact finished: %+v", tr)
-	default:
-	}
-	_ = p.finishCompact(ctx, ref, cslot, true)
-
-	select {
-	case tr := <-turnCh:
-		if tr.tok != "tok-1" || !tr.red || tr.h != h {
-			t.Fatalf("turn after compact did not reuse token and handle: %+v", tr)
+		slot, _, _, err := p.acquireForTurn(ctx, ref, "conn", fp, false)
+		if err != nil || slot == nil {
+			t.Fatal("acquireForTurn failed", err)
 		}
-		_ = p.releaseTurn(ctx, ref, slot, h, true)
-	case <-time.After(2 * time.Second):
-		t.Fatal("turn did not wake after hot compact finished")
-	}
-	p.closeAll(ctx)
+		h := poolTestHandle(nil, "conn", "h1", "sess-1", "/w")
+		h.fp = fp
+		if !p.completeTurnOpen(ctx, ref, slot, h, false) {
+			t.Fatal("completeTurnOpen failed")
+		}
+		if err := p.releaseTurn(ctx, ref, slot, h, true); err != nil {
+			t.Fatal("releaseTurn failed:", err)
+		}
+
+		cslot, ch, cold, err := p.acquireForCompact(ctx, ref, "conn", "local", "codex", "/w", "sess-1", false)
+		if err != nil || cold || ch != h {
+			t.Fatalf("warm compact acquire = (%p, %p, %v, %v)", cslot, ch, cold, err)
+		}
+
+		type turnRes struct {
+			tok string
+			h   *dexOARHandle
+			red bool
+		}
+		turnCh := make(chan turnRes, 1)
+		go func() {
+			// Mirrors GrantCLIMCP (bridgeToken) followed by runDexOAR (acquireForTurn).
+			tok := p.bridgeToken(ctx, ref, "cmd", "http://b")
+			_, th, reused, _ := p.acquireForTurn(ctx, ref, "conn", fp, false)
+			turnCh <- turnRes{tok, th, reused}
+		}()
+		synctest.Wait()
+		// The goroutine is durably blocked on slot.waitCh, not yet returned.
+		select {
+		case tr := <-turnCh:
+			t.Fatalf("turn/bridgeToken returned before hot compact finished: %+v", tr)
+		default:
+		}
+		if err := p.finishCompact(ctx, ref, cslot, true); err != nil {
+			t.Fatal("finishCompact failed:", err)
+		}
+		synctest.Wait()
+
+		select {
+		case tr := <-turnCh:
+			if tr.tok != "tok-1" || !tr.red || tr.h != h {
+				t.Fatalf("turn after compact did not reuse token and handle: %+v", tr)
+			}
+			if err := p.releaseTurn(ctx, ref, slot, h, true); err != nil {
+				t.Fatal("releaseTurn failed:", err)
+			}
+		default:
+			t.Fatal("turn did not finish after hot compact completed")
+		}
+		p.closeAll(ctx)
+	})
 }
 
 func TestDexOARPoolNonRejectCompactTurnOverlapAndStop(t *testing.T) {
@@ -455,6 +466,70 @@ func TestDexOARPoolNonRejectCompactTurnOverlapAndStop(t *testing.T) {
 			if afterCloseAll != 1 {
 				t.Fatalf("handle must be closed exactly once in total, got %d", afterCloseAll)
 			}
+		})
+	}
+}
+
+func TestDexOARPoolNonRejectCompactFailureEvictsAfterTurn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	for _, order := range []string{"compact-fail-first", "turn-end-first"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			tr := newPoolFakeTransport()
+			api := dexoar.NewAPI(tr)
+			p := newDexOARPool()
+			ref := Ref{BotID: "bot", ID: 14}
+			fp := dexOARFingerprint{runnerID: "local", runtime: "codex", cwd: "/w", externalID: "sess-fail"}
+
+			tslot, _, _, err := p.acquireForTurn(ctx, ref, "conn", fp, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := poolTestHandle(api, "conn", "h-fail", "sess-fail", "/w")
+			h.fp = fp
+			if !p.completeTurnOpen(ctx, ref, tslot, h, false) {
+				t.Fatal("completeTurnOpen failed")
+			}
+			cslot, _, cold, err := p.acquireForCompact(ctx, ref, "conn", "local", "codex", "/w", "sess-fail", true)
+			if err != nil || cold {
+				t.Fatalf("expected warm active compact, got cold=%v err=%v", cold, err)
+			}
+
+			finishCompact := func() {
+				if err := p.finishCompact(ctx, ref, cslot, false); err != nil {
+					t.Fatal("finishCompact:", err)
+				}
+			}
+			releaseTurn := func() {
+				if err := p.releaseTurn(ctx, ref, tslot, h, true); err != nil {
+					t.Fatal("releaseTurn:", err)
+				}
+			}
+			if order == "compact-fail-first" {
+				finishCompact()
+				_, closesMid, _ := tr.counts()
+				if closesMid != 0 {
+					t.Fatalf("compact failure closed active turn handle early: closes=%d", closesMid)
+				}
+				releaseTurn()
+			} else {
+				releaseTurn()
+				_, closesMid, _ := tr.counts()
+				if closesMid != 0 {
+					t.Fatalf("releaseTurn closed handle while failed compact still running: closes=%d", closesMid)
+				}
+				finishCompact()
+			}
+
+			_, closes, _ := tr.counts()
+			if closes != 1 {
+				t.Fatalf("failed compact handle closes = %d, want 1", closes)
+			}
+			if _, _, ok := p.lookup(ref); ok {
+				t.Fatal("failed compact handle was kept warm")
+			}
+			p.closeAll(ctx)
 		})
 	}
 }
@@ -866,25 +941,21 @@ func TestRunDexOARColdOpenOverlapAndConfigureReopenRedaction(t *testing.T) {
 	})
 }
 
-func TestCompactDexOARConcurrentAndRedactionScript(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	statsFile := filepath.Join(dir, "stats.json")
-	ctrlFile := filepath.Join(dir, "ctrl.json")
-	script := filepath.Join(dir, "compact-pool-helper.mjs")
-	src := `
+// compactPoolScript is the shared fake external dex-oar sidecar for CompactDexOAR
+// and runDexOAR pool tests. It models writer locks and the daemon opening-close
+// contract (close during open waits for open completion and disposes the result).
+const compactPoolScript = `
 import fs from "node:fs";
 import readline from "node:readline";
-const statsFile = process.env.STATS_FILE;
-const ctrlFile = process.env.CTRL_FILE;
-const stats = { opens: [], compacts: [], closes: [], inputs: [], lockErrors: 0 };
-const save = () => fs.writeFileSync(statsFile, JSON.stringify(stats));
+const stats = { opens: [], compacts: [], closes: [], closeHandles: [], inputs: [], lockErrors: 0 };
+const save = () => fs.writeFileSync(process.env.STATS_FILE, JSON.stringify(stats));
 save();
-const readCtrl = () => { try { return JSON.parse(fs.readFileSync(ctrlFile, "utf8")); } catch { return {}; } };
+const ctrl = () => { try { return JSON.parse(fs.readFileSync(process.env.CTRL_FILE, "utf8")); } catch { return {}; } };
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const handles = new Map();
 const owners = new Map();
+const opening = new Map();
 let seq = 0;
 const timers = new Set();
 const later = (gate, fn) => {
@@ -896,33 +967,48 @@ const later = (gate, fn) => {
 rl.on("line", (line) => {
   const req = JSON.parse(line);
   const p = req.params ?? {};
-  const ctrl = readCtrl();
+  const c = ctrl();
   switch (req.method) {
     case "runtime.installation":
       send({ jsonrpc: "2.0", id: req.id, result: [{ runtimeId: p.runtimeId, installation: { kind: "available", version: "1.0" }, capabilities: { manualCompaction: { kind: "supported", activeTurn: "reject" } } }] });
       break;
     case "session.open": {
+      let resolveDone;
+      const entry = { canceled: false, done: new Promise((r) => { resolveDone = r; }) };
+      opening.set(p.handleId, entry);
+      const done = () => { if (opening.get(p.handleId) === entry) opening.delete(p.handleId); resolveDone(); };
       const finish = () => {
-        if (p.resume && owners.has(p.resume)) {
-          stats.lockErrors++;
+        const sid = p.resume || ("s" + (++seq));
+        stats.opens.push({ handleId: p.handleId, resume: p.resume || "", sid });
+        if (entry.canceled) {
+          stats.closes.push(sid);
+          stats.closeHandles.push(p.handleId);
           save();
-          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "thread " + p.resume + " already has an active writer", data: { name: "SessionUnavailableError", reason: "in_use" } } });
+          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "session open canceled" } });
+          done();
           return;
         }
-        const sid = p.resume || ("s" + (++seq));
+        if (owners.has(sid)) {
+          stats.lockErrors++;
+          save();
+          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "thread " + sid + " already has an active writer", data: { name: "SessionUnavailableError", reason: "in_use" } } });
+          done();
+          return;
+        }
         handles.set(p.handleId, sid);
         owners.set(sid, p.handleId);
-        stats.opens.push({ handleId: p.handleId, resume: p.resume || "", sid });
         save();
-        send({ jsonrpc: "2.0", id: req.id, result: { handleId: p.handleId, sessionId: sid, runtimeId: p.runtimeId, capabilities: { session: {}, methods: { compact: !ctrl.openNoCompact } } } });
+        send({ jsonrpc: "2.0", id: req.id, result: { handleId: p.handleId, sessionId: sid, runtimeId: p.runtimeId, capabilities: { session: {}, methods: { compact: !c.openNoCompact } } } });
+        done();
       };
-      if (ctrl.openError && p.resume) {
-        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(ctrl.openError).replaceAll("{SID}", p.resume), data: ctrl.openErrorData || undefined } });
+      if (c.openError && p.resume) {
+        done();
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(c.openError).replaceAll("{SID}", p.resume), data: c.openErrorData || undefined } });
         break;
       }
-      if (ctrl.openGate && p.resume === ctrl.openGateResume) {
-        fs.writeFileSync(ctrl.openGate + ".started", "");
-        later(ctrl.openGate, finish);
+      if (c.openGate && p.resume === c.openGateResume) {
+        fs.writeFileSync(c.openGate + ".started", "");
+        later(c.openGate, finish);
       } else finish();
       break;
     }
@@ -940,38 +1026,45 @@ rl.on("line", (line) => {
       stats.compacts.push(sid);
       save();
       const respond = () => {
-        if (ctrl.compactError) {
-          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(ctrl.compactError).replaceAll("{SID}", sid), data: ctrl.compactErrorData || { name: "RuntimeError" } } });
+        if (c.compactError) {
+          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(c.compactError).replaceAll("{SID}", sid), data: c.compactErrorData || { name: "RuntimeError" } } });
           return;
         }
-        if (ctrl.compactOutcome) {
-          send({ jsonrpc: "2.0", id: req.id, result: JSON.parse(JSON.stringify(ctrl.compactOutcome).replaceAll("{SID}", sid)) });
+        if (c.compactOutcome) {
+          send({ jsonrpc: "2.0", id: req.id, result: JSON.parse(JSON.stringify(c.compactOutcome).replaceAll("{SID}", sid)) });
           return;
         }
         send({ jsonrpc: "2.0", id: req.id, result: { kind: "completed" } });
       };
-      if (ctrl.compactGate) {
-        fs.writeFileSync(ctrl.compactGate + ".started", sid);
-        later(ctrl.compactGate, respond);
+      if (c.compactGate) {
+        fs.writeFileSync(c.compactGate + ".started", sid);
+        later(c.compactGate, respond);
       } else respond();
       break;
     }
     case "session.close": {
+      const entry = opening.get(p.handleId);
+      if (entry) {
+        entry.canceled = true;
+        entry.done.then(() => send({ jsonrpc: "2.0", id: req.id, result: { ok: true, handleId: p.handleId } }));
+        break;
+      }
       const sid = handles.get(p.handleId) || "";
       const respond = () => {
         handles.delete(p.handleId);
         if (sid && owners.get(sid) === p.handleId) owners.delete(sid);
         stats.closes.push(sid);
+        stats.closeHandles.push(p.handleId);
         save();
-        if (ctrl.closeError) {
-          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(ctrl.closeError).replaceAll("{SID}", sid) } });
+        if (c.closeError) {
+          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(c.closeError).replaceAll("{SID}", sid) } });
           return;
         }
         send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
       };
-      if (ctrl.closeGate) {
-        fs.writeFileSync(ctrl.closeGate + ".started", sid);
-        later(ctrl.closeGate, respond);
+      if (c.closeGate) {
+        fs.writeFileSync(c.closeGate + ".started", sid);
+        later(c.closeGate, respond);
       } else respond();
       break;
     }
@@ -979,81 +1072,143 @@ rl.on("line", (line) => {
 });
 rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0); });
 `
-	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
+
+type compactPoolStats struct {
+	Opens []struct {
+		HandleID string `json:"handleId"`
+		Resume   string `json:"resume"`
+		Sid      string `json:"sid"`
+	} `json:"opens"`
+	Compacts     []string `json:"compacts"`
+	Closes       []string `json:"closes"`
+	CloseHandles []string `json:"closeHandles"`
+	Inputs       []string `json:"inputs"`
+	LockErrors   int      `json:"lockErrors"`
+}
+
+type compactPoolHarness struct {
+	a         *Bots
+	provider  string
+	statsFile string
+	ctrlFile  string
+	pin       CLIBinding
+}
+
+func startCompactPoolHarness(t *testing.T) *compactPoolHarness {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "compact-helper.mjs")
+	if err := os.WriteFile(script, []byte(compactPoolScript), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	writeCtrl := func(ctrl map[string]any) {
-		t.Helper()
-		data, err := json.Marshal(ctrl)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(ctrlFile, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	h := &compactPoolHarness{
+		statsFile: filepath.Join(dir, "stats.json"),
+		ctrlFile:  filepath.Join(dir, "ctrl.json"),
+		provider:  "p-compact-harness",
 	}
-	waitFile := func(path string) {
-		t.Helper()
-		deadline := time.NewTimer(10 * time.Second)
-		defer deadline.Stop()
-		ticker := time.NewTicker(5 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			if _, err := os.Stat(path); err == nil {
-				return
-			}
-			select {
-			case <-deadline.C:
-				t.Fatalf("timed out waiting for file %s", path)
-			case <-ticker.C:
-			}
-		}
-	}
-
-	a := coreEngine(t, Config{BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}})
-	a.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: script, Env: []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + statsFile, "CTRL_FILE=" + ctrlFile}})
-	pSettings := ProviderSettings{ID: "p-compact-pool", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}}
-	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{pSettings})
+	h.a = coreEngine(t, Config{BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}})
+	h.a.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: script, Env: []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + h.statsFile, "CTRL_FILE=" + h.ctrlFile}})
+	op, err := h.a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: h.provider, API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if failures, err := op.Wait(t.Context()); err != nil || len(failures) > 0 {
 		t.Fatalf("configure failures=%v err=%v", failures, err)
 	}
-	pin, err := a.pinCLI(t.Context(), t.TempDir())
+	pin, err := h.a.pinCLI(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	pin.Command, pin.Runtime = "dex-oar", "supported"
-	cwd := pin.Cwd
-	newBinding := func(ext string) CLIBinding {
-		b := pin
-		b.ExternalID = ext
-		return b
+	h.pin = pin
+	return h
+}
+
+func (h *compactPoolHarness) writeCtrl(t *testing.T, ctrl map[string]any) {
+	t.Helper()
+	data, err := json.Marshal(ctrl)
+	if err != nil {
+		t.Fatal(err)
 	}
-	runTurn := func(ref Ref, b *CLIBinding) {
-		t.Helper()
-		ans, fail := a.PromptCLI(t.Context(), *b, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}}, Text: "hi", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(b))
-		if fail != "" || ans != "ok" {
-			t.Fatalf("turn failed: ans=%q fail=%q", ans, fail)
+	tmp := h.ctrlFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, h.ctrlFile); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (h *compactPoolHarness) waitFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
 		}
+		select {
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for file %s", path)
+		case <-ticker.C:
+		}
+	}
+}
+
+func (h *compactPoolHarness) stats(t *testing.T) compactPoolStats {
+	t.Helper()
+	var s compactPoolStats
+	data, err := os.ReadFile(h.statsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (h *compactPoolHarness) newBinding(ext string) CLIBinding {
+	b := h.pin
+	b.ExternalID = ext
+	return b
+}
+
+func (h *compactPoolHarness) newRef(t *testing.T) Ref {
+	t.Helper()
+	return coreCreate(t, h.a, "bot", Options{CLI: true, Model: ModelRef{Provider: h.provider, ModelID: "m"}})
+}
+
+func (h *compactPoolHarness) runTurn(t *testing.T, ref Ref, b *CLIBinding) {
+	t.Helper()
+	ans, fail := h.a.PromptCLI(t.Context(), *b, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: h.provider, ModelID: "m"}}, Text: "hi", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(b))
+	if fail != "" || ans != "ok" {
+		t.Fatalf("turn failed: ans=%q fail=%q", ans, fail)
+	}
+}
+
+func TestCompactDexOARConcurrentAndRedactionScript(t *testing.T) {
+	t.Parallel()
+	h := startCompactPoolHarness(t)
+	cwd := h.pin.Cwd
+	compact := func(ref Ref, b CLIBinding) error {
+		_, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider)
+		return err
 	}
 
 	t.Run("warm concurrent compact second ErrBusy and unsupported keeps handle", func(t *testing.T) {
-		writeCtrl(map[string]any{})
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
-		b := newBinding("")
-		runTurn(ref, &b)
+		h.writeCtrl(t, map[string]any{})
+		ref := h.newRef(t)
+		b := h.newBinding("")
+		h.runTurn(t, ref, &b)
 		gate := filepath.Join(t.TempDir(), "cg")
-		writeCtrl(map[string]any{"compactGate": gate})
+		h.writeCtrl(t, map[string]any{"compactGate": gate})
 		firstErr := make(chan error, 1)
-		go func() {
-			_, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-			firstErr <- err
-		}()
-		waitFile(gate + ".started")
-		_, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-		if !errors.Is(err, ErrBusy) {
+		go func() { firstErr <- compact(ref, b) }()
+		h.waitFile(t, gate+".started")
+		if _, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider); !errors.Is(err, ErrBusy) {
 			t.Fatalf("concurrent warm compact err = %v, want ErrBusy", err)
 		}
 		if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
@@ -1063,38 +1218,32 @@ rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0)
 			t.Fatalf("first compact err: %v", err)
 		}
 
-		// Unsupported method on a warm handle must keep the healthy handle.
-		ref2 := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
-		b2 := newBinding("")
-		writeCtrl(map[string]any{"openNoCompact": true})
-		runTurn(ref2, &b2)
-		closesBefore := len(readCompactStats(t, statsFile).Closes)
-		writeCtrl(map[string]any{})
-		_, err = a.CompactDexOAR(t.Context(), ref2, b2, pSettings.ID)
-		if !errors.Is(err, ErrDexOARUnsupportedControl) {
+		ref2 := h.newRef(t)
+		b2 := h.newBinding("")
+		h.writeCtrl(t, map[string]any{"openNoCompact": true})
+		h.runTurn(t, ref2, &b2)
+		closesBefore := len(h.stats(t).Closes)
+		h.writeCtrl(t, map[string]any{})
+		if _, err := h.a.CompactDexOAR(t.Context(), ref2, b2, h.provider); !errors.Is(err, ErrDexOARUnsupportedControl) {
 			t.Fatalf("unsupported warm compact err = %v", err)
 		}
-		if after := len(readCompactStats(t, statsFile).Closes); after != closesBefore {
+		if after := len(h.stats(t).Closes); after != closesBefore {
 			t.Fatalf("unsupported warm compact closed healthy handle: %d -> %d", closesBefore, after)
 		}
-		a.evictDexOARSession(t.Context(), ref)
-		a.evictDexOARSession(t.Context(), ref2)
+		h.a.evictDexOARSession(t.Context(), ref)
+		h.a.evictDexOARSession(t.Context(), ref2)
 	})
 
 	t.Run("cold concurrent compact second ErrBusy", func(t *testing.T) {
-		writeCtrl(map[string]any{})
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
-		b := newBinding("cold-thread-abc")
+		h.writeCtrl(t, map[string]any{})
+		ref := h.newRef(t)
+		b := h.newBinding("cold-thread-abc")
 		gate := filepath.Join(t.TempDir(), "cold-cg")
-		writeCtrl(map[string]any{"compactGate": gate})
+		h.writeCtrl(t, map[string]any{"compactGate": gate})
 		first := make(chan error, 1)
-		go func() {
-			_, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-			first <- err
-		}()
-		waitFile(gate + ".started")
-		_, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-		if !errors.Is(err, ErrBusy) {
+		go func() { first <- compact(ref, b) }()
+		h.waitFile(t, gate+".started")
+		if err := compact(ref, b); !errors.Is(err, ErrBusy) {
 			t.Fatalf("concurrent cold compact err = %v, want ErrBusy", err)
 		}
 		if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
@@ -1106,20 +1255,19 @@ rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0)
 	})
 
 	t.Run("cold turn OpenSession in flight compact ErrBusy", func(t *testing.T) {
-		writeCtrl(map[string]any{})
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
-		b := newBinding("open-gate-thread")
+		h.writeCtrl(t, map[string]any{})
+		ref := h.newRef(t)
+		b := h.newBinding("open-gate-thread")
 		gate := filepath.Join(t.TempDir(), "og")
-		writeCtrl(map[string]any{"openGate": gate, "openGateResume": b.ExternalID})
+		h.writeCtrl(t, map[string]any{"openGate": gate, "openGateResume": b.ExternalID})
 		turnB := b
 		turnDone := make(chan string, 1)
 		go func() {
-			_, failure := a.PromptCLI(t.Context(), turnB, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}}, Text: "hi", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(&turnB))
+			_, failure := h.a.PromptCLI(t.Context(), turnB, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: h.provider, ModelID: "m"}}, Text: "hi", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(&turnB))
 			turnDone <- failure
 		}()
-		waitFile(gate + ".started")
-		_, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-		if !errors.Is(err, ErrBusy) {
+		h.waitFile(t, gate+".started")
+		if err := compact(ref, b); !errors.Is(err, ErrBusy) {
 			t.Fatalf("compact during OpenSession err = %v, want ErrBusy", err)
 		}
 		if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
@@ -1128,37 +1276,33 @@ rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0)
 		if f := <-turnDone; f != "" {
 			t.Fatalf("turn failed after releasing open gate: %s", f)
 		}
-		a.evictDexOARSession(t.Context(), ref)
+		h.a.evictDexOARSession(t.Context(), ref)
 	})
 
 	t.Run("close window CompactDexOAR and runDexOAR wait and avoid lock errors", func(t *testing.T) {
-		writeCtrl(map[string]any{})
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
-		b := newBinding("")
-		runTurn(ref, &b)
-		// Mismatched cwd forces CompactDexOAR to close the warm handle before cold open.
+		h.writeCtrl(t, map[string]any{})
+		ref := h.newRef(t)
+		b := h.newBinding("")
+		h.runTurn(t, ref, &b)
 		bMismatch := b
 		bMismatch.Cwd = filepath.Join(cwd, "sub")
 		if err := os.MkdirAll(bMismatch.Cwd, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if pm, err := a.pinCLI(t.Context(), bMismatch.Cwd); err == nil {
+		if pm, err := h.a.pinCLI(t.Context(), bMismatch.Cwd); err == nil {
 			bMismatch.HostKey = pm.HostKey
 		}
 		gate := filepath.Join(t.TempDir(), "close-gate")
-		writeCtrl(map[string]any{"closeGate": gate})
+		h.writeCtrl(t, map[string]any{"closeGate": gate})
 		compactDone := make(chan error, 1)
-		go func() {
-			_, err := a.CompactDexOAR(t.Context(), ref, bMismatch, pSettings.ID)
-			compactDone <- err
-		}()
-		waitFile(gate + ".started")
+		go func() { compactDone <- compact(ref, bMismatch) }()
+		h.waitFile(t, gate+".started")
 
 		turnB := b
 		turnB.Cwd = bMismatch.Cwd
 		turnDone := make(chan string, 1)
 		go func() {
-			_, failure := a.PromptCLI(t.Context(), turnB, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}}, Text: "after-close", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(&turnB))
+			_, failure := h.a.PromptCLI(t.Context(), turnB, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: h.provider, ModelID: "m"}}, Text: "after-close", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(&turnB))
 			turnDone <- failure
 		}()
 		select {
@@ -1187,45 +1331,44 @@ rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0)
 		case <-time.After(15 * time.Second):
 			t.Fatal("turn hung after close release")
 		}
-		if s := readCompactStats(t, statsFile); s.LockErrors != 0 {
+		if s := h.stats(t); s.LockErrors != 0 {
 			t.Fatalf("lockErrors after close window = %d, want 0", s.LockErrors)
 		}
-		a.evictDexOARSession(t.Context(), ref)
+		h.a.evictDexOARSession(t.Context(), ref)
 	})
 
 	t.Run("non-ignorable old close error redacted in CompactDexOAR", func(t *testing.T) {
-		writeCtrl(map[string]any{})
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
-		b := newBinding("")
-		runTurn(ref, &b)
+		h.writeCtrl(t, map[string]any{})
+		ref := h.newRef(t)
+		b := h.newBinding("")
+		h.runTurn(t, ref, &b)
 		oldExt := b.ExternalID
-		writeCtrl(map[string]any{"closeError": "cannot close thread {SID}: writer old-thread-leak"})
+		h.writeCtrl(t, map[string]any{"closeError": "cannot close thread {SID}: writer old-thread-leak"})
 		bMismatch := b
 		bMismatch.Cwd = filepath.Join(cwd, "other-sub")
-		_, err := a.CompactDexOAR(t.Context(), ref, bMismatch, pSettings.ID)
-		if err == nil || strings.Contains(err.Error(), oldExt) {
+		if _, err := h.a.CompactDexOAR(t.Context(), ref, bMismatch, h.provider); err == nil || strings.Contains(err.Error(), oldExt) {
 			t.Fatalf("close error leaked old thread ID (%s): %v", oldExt, err)
 		}
-		writeCtrl(map[string]any{})
-		a.evictDexOARSession(t.Context(), ref)
+		h.writeCtrl(t, map[string]any{})
+		h.a.evictDexOARSession(t.Context(), ref)
 	})
 
 	t.Run("cold compact cancel cleans slot and closes temp handle", func(t *testing.T) {
-		writeCtrl(map[string]any{})
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
+		h.writeCtrl(t, map[string]any{})
+		ref := h.newRef(t)
 		secret := "cancel-secret-thread-55"
-		b := newBinding(secret)
+		b := h.newBinding(secret)
 		gate := filepath.Join(t.TempDir(), "cancel-cg")
-		writeCtrl(map[string]any{"compactGate": gate})
+		h.writeCtrl(t, map[string]any{"compactGate": gate})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		errCh := make(chan error, 1)
 		go func() {
-			_, err := a.CompactDexOAR(ctx, ref, b, pSettings.ID)
+			_, err := h.a.CompactDexOAR(ctx, ref, b, h.provider)
 			errCh <- err
 		}()
-		waitFile(gate + ".started")
-		closesBefore := len(readCompactStats(t, statsFile).Closes)
+		h.waitFile(t, gate+".started")
+		closesBefore := len(h.stats(t).Closes)
 		cancel()
 		select {
 		case err := <-errCh:
@@ -1239,54 +1382,49 @@ rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0)
 		defer deadline.Stop()
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
-		for len(readCompactStats(t, statsFile).Closes) == closesBefore {
+		for len(h.stats(t).Closes) == closesBefore {
 			select {
 			case <-deadline.C:
 				t.Fatal("canceled cold compact leaked temporary handle without CloseSession")
 			case <-ticker.C:
 			}
 		}
-		// Slot was released, so a subsequent cold compact on the same ref succeeds.
-		writeCtrl(map[string]any{})
-		if out, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID); err != nil || out.Kind != "completed" {
+		h.writeCtrl(t, map[string]any{})
+		if out, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider); err != nil || out.Kind != "completed" {
 			t.Fatalf("cold compact after cancel = (%+v, %v)", out, err)
 		}
 	})
 
 	t.Run("in_use and RPC errors and failure outcomes never leak thread ID", func(t *testing.T) {
-		ref := coreCreate(t, a, "bot", Options{CLI: true, Model: ModelRef{Provider: pSettings.ID, ModelID: "m"}})
+		ref := h.newRef(t)
 		secret := "thread-secret-leak-993"
-		b := newBinding(secret)
+		b := h.newBinding(secret)
 
-		writeCtrl(map[string]any{
+		h.writeCtrl(t, map[string]any{
 			"openError":     "resume failed: thread {SID} already has an active writer",
 			"openErrorData": map[string]any{"name": "SessionUnavailableError", "reason": "in_use"},
 		})
-		_, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-		if err == nil || !errors.Is(err, ErrBusy) || strings.Contains(err.Error(), secret) {
+		if _, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider); err == nil || !errors.Is(err, ErrBusy) || strings.Contains(err.Error(), secret) {
 			t.Fatalf("cold open in_use compact error = %v (want ErrBusy, redacted)", err)
 		}
 
-		writeCtrl(map[string]any{"openError": "transport exploded for thread {SID}"})
-		_, err = a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-		if err == nil || strings.Contains(err.Error(), secret) || errors.Is(err, ErrBusy) {
+		h.writeCtrl(t, map[string]any{"openError": "transport exploded for thread {SID}"})
+		if _, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider); err == nil || strings.Contains(err.Error(), secret) || errors.Is(err, ErrBusy) {
 			t.Fatalf("cold open generic error = %v", err)
 		}
 
-		writeCtrl(map[string]any{})
-		writeCtrl(map[string]any{
+		h.writeCtrl(t, map[string]any{
 			"compactError":     "compact busy on {SID}",
 			"compactErrorData": map[string]any{"name": "SessionUnavailableError", "reason": "in_use"},
 		})
-		_, err = a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
-		if err == nil || !errors.Is(err, ErrBusy) || strings.Contains(err.Error(), secret) {
+		if _, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider); err == nil || !errors.Is(err, ErrBusy) || strings.Contains(err.Error(), secret) {
 			t.Fatalf("compact RPC in_use error = %v", err)
 		}
 
-		writeCtrl(map[string]any{
+		h.writeCtrl(t, map[string]any{
 			"compactOutcome": map[string]any{"kind": "rejected", "code": "code-{SID}", "reason": "reason-{SID}", "failure": "fail-{SID}"},
 		})
-		out, err := a.CompactDexOAR(t.Context(), ref, b, pSettings.ID)
+		out, err := h.a.CompactDexOAR(t.Context(), ref, b, h.provider)
 		if err != nil {
 			t.Fatalf("failure outcome returned err: %v", err)
 		}
@@ -1294,29 +1432,94 @@ rl.on("close", () => { for (const t of timers) clearInterval(t); process.exit(0)
 		if strings.Contains(joined, secret) || !strings.Contains(joined, "[redacted]") {
 			t.Fatalf("failure outcome fields not redacted: %+v", out)
 		}
-		writeCtrl(map[string]any{})
+		h.writeCtrl(t, map[string]any{})
 	})
 }
 
-type compactScriptStats struct {
-	Opens []struct {
-		Sid string `json:"sid"`
-	} `json:"opens"`
-	Compacts   []string `json:"compacts"`
-	Closes     []string `json:"closes"`
-	Inputs     []string `json:"inputs"`
-	LockErrors int      `json:"lockErrors"`
-}
+func TestDexOARLocalOpenCancelCleansLateWriter(t *testing.T) {
+	t.Parallel()
+	h := startCompactPoolHarness(t)
+	for _, mode := range []string{"compact-pooled", "compact-unpooled", "turn-pooled", "turn-unpooled"} {
+		t.Run(mode, func(t *testing.T) {
+			h.writeCtrl(t, map[string]any{})
+			secretThread := "late-secret-" + mode
+			b := h.newBinding(secretThread)
+			gate := filepath.Join(t.TempDir(), "gate")
+			h.writeCtrl(t, map[string]any{"openGate": gate, "openGateResume": secretThread})
 
-func readCompactStats(t *testing.T, path string) compactScriptStats {
-	t.Helper()
-	var s compactScriptStats
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+			pooled := strings.HasSuffix(mode, "pooled")
+			var ref Ref
+			if pooled {
+				ref = h.newRef(t)
+			} else {
+				ref = Ref{BotID: "bot", ID: 0}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			errCh := make(chan error, 1)
+			go func() {
+				if strings.HasPrefix(mode, "compact") {
+					_, err := h.a.CompactDexOAR(ctx, ref, b, h.provider)
+					errCh <- err
+					return
+				}
+				bc := b
+				_, failure := h.a.PromptCLI(ctx, bc, CLIPrompt{Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: h.provider, ModelID: "m"}}, Text: "prompt during open", EntryKind: "dex.user"}}, CLIStream{}, fixtureCLIHooks(&bc))
+				if failure != "" {
+					errCh <- errors.New(failure)
+				} else {
+					errCh <- nil
+				}
+			}()
+			h.waitFile(t, gate+".started")
+			cancel()
+			if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-errCh:
+				if err == nil || strings.Contains(err.Error(), secretThread) {
+					t.Fatalf("canceled OpenSession err = %v (want non-nil, no thread ID)", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("canceled OpenSession caller did not return")
+			}
+
+			deadline := time.NewTimer(5 * time.Second)
+			defer deadline.Stop()
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				st := h.stats(t)
+				foundHandle, foundClose := false, false
+				for _, o := range st.Opens {
+					if o.Resume == secretThread && slices.Contains(st.CloseHandles, o.HandleID) {
+						foundHandle = true
+					}
+				}
+				if slices.Contains(st.Closes, secretThread) {
+					foundClose = true
+				}
+				if foundHandle && foundClose {
+					break
+				}
+				select {
+				case <-deadline.C:
+					t.Fatalf("late writer close RPC not observed: %+v", st)
+				case <-ticker.C:
+				}
+			}
+
+			h.writeCtrl(t, map[string]any{})
+			followRef := h.newRef(t)
+			if out, err := h.a.CompactDexOAR(t.Context(), followRef, b, h.provider); err != nil || out.Kind != "completed" {
+				t.Fatalf("follow-up compact after cancel = (%+v, %v)", out, err)
+			}
+			h.runTurn(t, followRef, &b)
+			if after := h.stats(t); after.LockErrors != 0 {
+				t.Fatalf("lockErrors after late writer cleanup = %d, want 0: %+v", after.LockErrors, after)
+			}
+			h.a.evictDexOARSession(t.Context(), followRef)
+		})
 	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		t.Fatal(err)
-	}
-	return s
 }

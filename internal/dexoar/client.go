@@ -73,6 +73,7 @@ type Client struct {
 	nextID         atomic.Int64
 	inFlight       atomic.Int64
 	activeSessions atomic.Int64
+	openHandles    sync.Map // handleID -> struct{}; guards activeSessions decrements.
 	lastActivity   atomic.Int64
 	closing        atomic.Bool
 
@@ -432,11 +433,14 @@ func (c *Client) OpenSession(ctx context.Context, params OpenParams, onEvent fun
 	if onEvent != nil {
 		unsub = c.Subscribe(handleID, onEvent)
 	}
+	c.openHandles.Store(handleID, struct{}{})
 	c.activeSessions.Add(1)
 
 	var res OpenResult
 	if err := c.Call(ctx, "session.open", params, &res); err != nil {
-		c.activeSessions.Add(-1)
+		if _, loaded := c.openHandles.LoadAndDelete(handleID); loaded {
+			c.activeSessions.Add(-1)
+		}
 		if unsub != nil {
 			unsub()
 		}
@@ -451,8 +455,10 @@ func (c *Client) CloseSession(ctx context.Context, handleID string) error {
 		c.listenersMu.Lock()
 		delete(c.listeners, handleID)
 		c.listenersMu.Unlock()
-		if c.activeSessions.Add(-1) < 0 {
-			c.activeSessions.Store(0)
+		if _, loaded := c.openHandles.LoadAndDelete(handleID); loaded {
+			if c.activeSessions.Add(-1) < 0 {
+				c.activeSessions.Store(0)
+			}
 		}
 	}()
 	return c.Call(ctx, "session.close", handleParams{HandleID: handleID}, nil)

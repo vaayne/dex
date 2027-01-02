@@ -26,7 +26,7 @@ const statsFile = process.env.STATS_FILE;
 const ctrlFile = process.env.CTRL_FILE;
 const mcpBridge = process.env.MCP_BRIDGE === "1";
 const activeTurn = process.env.ACTIVE_TURN || "reject";
-const stats = { opens: [], compacts: [], closes: [], inputs: [], lockErrors: 0, externalRejections: 0, mcpAcks: 0, inputsAtCompactEnd: -1 };
+const stats = { opens: [], compacts: [], closes: [], closeHandles: [], inputs: [], lockErrors: 0, externalRejections: 0, mcpAcks: 0, inputsAtCompactEnd: -1 };
 const save = () => fs.writeFileSync(statsFile, JSON.stringify(stats));
 save();
 const readCtrl = () => {
@@ -49,6 +49,7 @@ const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 let nextThread = 0;
 const handles = new Map();
 const openThreads = new Map();
+const opening = new Map();
 
 const lockErrorData = (style) => {
   if (style === "structured") return { name: "SessionUnavailableError", reason: "in_use" };
@@ -115,6 +116,15 @@ async function handleLine(line) {
       stats.opens.push({ handleId: p.handleId, resume: p.resume || "", cwd: p.cwd || "" });
       save();
       const finishOpen = async () => {
+        const sid = p.resume || ("synth-thread-" + (++nextThread));
+        if (entry.canceled) {
+          // Late rt.session completion was disposed by the daemon before close resolved.
+          stats.closes.push({ handleId: p.handleId, sessionId: sid });
+          stats.closeHandles.push(p.handleId);
+          save();
+          send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "session open canceled" } });
+          return;
+        }
         await ackMCP(p.mcpServers);
         if (p.resume && openThreads.has(p.resume)) {
           stats.lockErrors++;
@@ -126,7 +136,6 @@ async function handleLine(line) {
           });
           return;
         }
-        const sid = p.resume || ("synth-thread-" + (++nextThread));
         handles.set(p.handleId, sid);
         openThreads.set(sid, p.handleId);
         save();
@@ -151,18 +160,26 @@ async function handleLine(line) {
         });
         break;
       }
-      if (ctrl.openGate) {
-        fs.writeFileSync(ctrl.openGate + ".started", String(p.handleId));
-        await new Promise((resolve) => {
-          const t = setInterval(() => {
-            if (fs.existsSync(ctrl.openGate + ".release")) {
-              clearInterval(t);
-              resolve();
-            }
-          }, 10);
-        });
+      let resolveDone;
+      const entry = { canceled: false, done: new Promise((r) => { resolveDone = r; }) };
+      opening.set(p.handleId, entry);
+      try {
+        if (ctrl.openGate && (!ctrl.openGateResume || p.resume === ctrl.openGateResume)) {
+          fs.writeFileSync(ctrl.openGate + ".started", String(p.handleId));
+          await new Promise((resolve) => {
+            const t = setInterval(() => {
+              if (fs.existsSync(ctrl.openGate + ".release")) {
+                clearInterval(t);
+                resolve();
+              }
+            }, 10);
+          });
+        }
+        await finishOpen();
+      } finally {
+        opening.delete(p.handleId);
+        resolveDone();
       }
-      await finishOpen();
       break;
     }
     case "session.input": {
@@ -217,6 +234,21 @@ async function handleLine(line) {
       break;
     }
     case "session.close": {
+      const openingEntry = opening.get(p.handleId);
+      if (openingEntry) {
+        openingEntry.canceled = true;
+        await openingEntry.done;
+        const lateSid = handles.get(p.handleId);
+        if (lateSid !== undefined && !ctrl.keepLockOnClose) {
+          handles.delete(p.handleId);
+          if (openThreads.get(lateSid) === p.handleId) openThreads.delete(lateSid);
+          stats.closes.push({ handleId: p.handleId, sessionId: lateSid });
+          stats.closeHandles.push(p.handleId);
+          save();
+        }
+        send({ jsonrpc: "2.0", id: req.id, result: { ok: true, handleId: p.handleId } });
+        break;
+      }
       const sid = handles.get(p.handleId);
       const respondClose = () => {
         handles.delete(p.handleId);
@@ -224,6 +256,7 @@ async function handleLine(line) {
           openThreads.delete(sid);
         }
         stats.closes.push({ handleId: p.handleId, sessionId: sid || "" });
+        stats.closeHandles.push(p.handleId);
         save();
         if (ctrl.closeError) {
           send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: String(ctrl.closeError).replaceAll("{SID}", sid || "") } });
@@ -268,7 +301,8 @@ type compactStats struct {
 		HandleID  string `json:"handleId"`
 		SessionID string `json:"sessionId"`
 	} `json:"closes"`
-	Inputs []struct {
+	CloseHandles []string `json:"closeHandles"`
+	Inputs       []struct {
 		HandleID  string `json:"handleId"`
 		SessionID string `json:"sessionId"`
 		Text      string `json:"text"`
@@ -400,6 +434,44 @@ func assertCompactionBoundary(t *testing.T, w *watcher) {
 	})
 }
 
+type asyncHTTPResult struct {
+	code int
+	body string
+	err  error
+}
+
+func postJSONAsync(parent context.Context, client *http.Client, url string, body string) <-chan asyncHTTPResult {
+	ch := make(chan asyncHTTPResult, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
+		if err != nil {
+			ch <- asyncHTTPResult{err: err}
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			ch <- asyncHTTPResult{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		ch <- asyncHTTPResult{code: resp.StatusCode, body: string(raw)}
+	}()
+	return ch
+}
+
+func (f *compactFixture) closeWarm(t *testing.T, sessionPath string, wantCloses int) {
+	t.Helper()
+	f.d.must(t, http.MethodPost, sessionPath+"/abort", map[string]any{}, nil, http.StatusOK)
+	eventually(t, "warm handle closed", func() (bool, any) {
+		st := f.stats(t)
+		return len(st.Closes) == wantCloses, st
+	})
+}
+
 func TestUserConvertedProjectMainRemoteCodexCompact(t *testing.T) {
 	t.Parallel()
 	f := startCompactFixture(t, false)
@@ -469,10 +541,7 @@ func TestUserRemoteCodexColdCompactExternalLockRecovery(t *testing.T) {
 	}
 
 	// Close the warm handle so manual compact takes the cold resume path.
-	f.d.must(t, http.MethodPost, sessionPath+"/abort", map[string]any{}, nil, http.StatusOK)
-	eventually(t, "warm handle closed", func() (bool, any) {
-		return len(f.stats(t).Closes) == 1, f.stats(t)
-	})
+	f.closeWarm(t, sessionPath, 1)
 
 	for _, style := range []string{"structured", "legacy"} {
 		f.writeCtrl(t, map[string]any{"externalLock": style})
@@ -549,6 +618,9 @@ func TestUserRemoteCodexTurnExternalLockPreservesThread(t *testing.T) {
 			if st.Inputs[1].SessionID != "synth-thread-1" {
 				t.Fatalf("follow-up resumed wrong thread: %+v", st.Inputs[1])
 			}
+			if !strings.Contains(st.Inputs[1].Text, "while externally locked") || !strings.Contains(st.Inputs[1].Text, "after lock released") {
+				t.Fatalf("resumed prompt must carry both the unanswered input and follow-up in one dispatch: %q", st.Inputs[1].Text)
+			}
 		})
 	}
 }
@@ -590,29 +662,7 @@ func TestUserConvertedProjectMainRemoteCodexHotCompactMCPAndTurnOverlap(t *testi
 
 	gate := filepath.Join(t.TempDir(), "hot-compact-gate")
 	f.writeCtrl(t, map[string]any{"compactGate": gate})
-	type compactResult struct {
-		code int
-		body string
-	}
-	compactCh := make(chan compactResult, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.d.srv.URL+sessionPath+"/compact", strings.NewReader(`{"id":"`+uuid.NewV7().String()+`"}`))
-		if err != nil {
-			compactCh <- compactResult{0, err.Error()}
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := f.d.srv.Client().Do(req)
-		if err != nil {
-			compactCh <- compactResult{0, err.Error()}
-			return
-		}
-		defer resp.Body.Close()
-		raw, _ := io.ReadAll(resp.Body)
-		compactCh <- compactResult{resp.StatusCode, string(raw)}
-	}()
+	compactCh := postJSONAsync(t.Context(), f.d.srv.Client(), f.d.srv.URL+sessionPath+"/compact", `{"id":"`+uuid.NewV7().String()+`"}`)
 	eventually(t, "hot compact gate started", func() (bool, any) {
 		_, err := os.Stat(gate + ".started")
 		return err == nil, err
@@ -620,31 +670,21 @@ func TestUserConvertedProjectMainRemoteCodexHotCompactMCPAndTurnOverlap(t *testi
 
 	// Concurrent turn calls GrantCLIMCP (dexOARBridgeToken) while hot compact runs.
 	// Send the message asynchronously because session admission can wait for compact.
-	msgCh := make(chan int, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		raw, _ := json.Marshal(map[string]string{"id": uuid.NewV7().String(), "text": "turn during hot compact"})
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.d.srv.URL+sessionPath+"/messages", strings.NewReader(string(raw)))
-		if err != nil {
-			msgCh <- 0
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := f.d.srv.Client().Do(req)
-		if err != nil {
-			msgCh <- 0
-			return
-		}
-		defer resp.Body.Close()
-		_, _ = io.Copy(io.Discard, resp.Body)
-		msgCh <- resp.StatusCode
-	}()
+	msgID := uuid.NewV7().String()
+	msgBody, _ := json.Marshal(map[string]string{"id": msgID, "text": "turn during hot compact"})
+	msgCh := postJSONAsync(t.Context(), f.d.srv.Client(), f.d.srv.URL+sessionPath+"/messages", string(msgBody))
+	// Confirm the follow-up request is persisted as a submission before releasing compact.
+	pendingDB := sessionDB(t, f.d)
+	eventually(t, "follow-up submission persisted", func() (bool, any) {
+		var status string
+		err := pendingDB.QueryRowContext(t.Context(), "SELECT status FROM submissions WHERE id = ?", msgID).Scan(&status)
+		return err == nil, err
+	})
 	if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := <-msgCh; code != http.StatusAccepted {
-		t.Fatalf("message during hot compact status = %d, want 202", code)
+	if mres := <-msgCh; mres.code != http.StatusAccepted {
+		t.Fatalf("message during hot compact status = %d, want 202 (%s)", mres.code, mres.err)
 	}
 	cr := <-compactCh
 	if cr.code != http.StatusAccepted {
@@ -657,5 +697,66 @@ func TestUserConvertedProjectMainRemoteCodexHotCompactMCPAndTurnOverlap(t *testi
 	}
 	if len(st.Opens) != 1 || len(st.Compacts) != 1 || len(st.Inputs) != 2 || st.LockErrors != 0 || st.Inputs[1].SessionID != "synth-thread-1" {
 		t.Fatalf("expected same token and handle reuse with opens=1 compacts=1 lockErrors=0: %+v", st)
+	}
+}
+
+func TestUserRemoteCodexColdCompactCancelCleansLateWriter(t *testing.T) {
+	t.Parallel()
+	f := startCompactFixture(t, false)
+	sessionPath, id, w := f.plainSession(t)
+	f.sendOn(t, sessionPath, w, "establish thread", "reply:synth-thread-1:1")
+	f.closeWarm(t, sessionPath, 1)
+
+	gate := filepath.Join(t.TempDir(), "remote-open-gate")
+	f.writeCtrl(t, map[string]any{"openGate": gate, "openGateResume": "synth-thread-1"})
+
+	reqCtx, cancelHTTP := context.WithCancel(context.Background())
+	defer cancelHTTP()
+	httpCh := postJSONAsync(reqCtx, f.d.srv.Client(), f.d.srv.URL+sessionPath+"/compact", `{"id":"`+uuid.NewV7().String()+`"}`)
+	eventually(t, "remote session.open gate started", func() (bool, any) {
+		_, err := os.Stat(gate + ".started")
+		return err == nil, err
+	})
+
+	// Cancel HTTP compact: both the Runner-local serve_dexoar.go cleanup and the
+	// engine late-handle cleanup race-proof the writer shutdown.
+	cancelHTTP()
+	if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case res := <-httpCh:
+		if res.err == nil && res.code == http.StatusAccepted {
+			t.Fatalf("canceled HTTP compact unexpectedly returned 202")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("canceled HTTP compact did not settle")
+	}
+
+	eventually(t, "late remote writer closed", func() (bool, any) {
+		st := f.stats(t)
+		closedIDs := map[string]bool{}
+		for _, h := range st.CloseHandles {
+			closedIDs[h] = true
+		}
+		for _, o := range st.Opens {
+			if o.Resume == "synth-thread-1" && closedIDs[o.HandleID] {
+				return true, st
+			}
+		}
+		return false, st
+	})
+
+	// Clear the gate and immediately compact and chat on the original thread.
+	f.writeCtrl(t, map[string]any{})
+	f.d.must(t, http.MethodPost, sessionPath+"/compact", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+	f.sendOn(t, sessionPath, w, "chat after remote cancel", "reply:synth-thread-1:2")
+	st := f.stats(t)
+	if st.LockErrors != 0 {
+		t.Fatalf("lockErrors after remote late-writer cleanup = %d: %+v", st.LockErrors, st)
+	}
+	binding := readCLIBinding(t, f.d, id)
+	if binding.ExternalID.String != "synth-thread-1" {
+		t.Fatalf("thread binding changed after cancel cleanup: %q", binding.ExternalID.String)
 	}
 }

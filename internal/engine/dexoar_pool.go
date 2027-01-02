@@ -14,17 +14,32 @@ import (
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
+// dexOARSlotPhase is the mutually exclusive lifecycle stage of a pool slot.
+type dexOARSlotPhase uint8
+
+const (
+	slotOpening dexOARSlotPhase = iota // exclusive cold open in flight (turn or compact)
+	slotOpen                           // open slot outside cold-open/close transition
+	slotClosing                        // close barrier active; CloseSession running
+)
+
+// dexOARSlot tracks one Ref. phase excludes illegal open/closing combinations;
+// turnActive and compacting may both be true only for non-reject runtimes.
 type dexOARSlot struct {
+	phase          dexOARSlotPhase
 	handle         *dexOARHandle
-	opening        bool
-	configuring    bool
 	turnActive     bool
 	compacting     bool
-	closing        bool
-	ephemeral      bool
-	evictOnRelease bool
+	configuring    bool // only with turnActive && phase == slotOpen
+	ephemeral      bool // cold compact handle; closed when compaction finishes
+	evictOnRelease bool // close when the last concurrent user releases
 	closeErr       error
 	waitCh         chan struct{}
+}
+
+// removable reports whether the slot can be deleted from the pool map.
+func (s *dexOARSlot) removable() bool {
+	return s.phase == slotOpen && s.handle == nil && !s.turnActive && !s.compacting && !s.configuring
 }
 
 // notifyLocked wakes every waiter on the old channel. retain reports whether the
@@ -83,8 +98,11 @@ func poolCloseError(err error, h *dexOARHandle, extra ...string) error {
 	return redactDexOARError(err, ids...)
 }
 
+// All *Locked helpers follow one convention: caller holds p.mu on entry and
+// p.mu is held again on return (channel waits release p.mu in between).
+
 func (p *dexOARPool) notifyAndMaybeRemoveLocked(ref Ref, slot *dexOARSlot) {
-	if p.slots[ref] == slot && !slot.opening && !slot.configuring && !slot.closing && !slot.turnActive && !slot.compacting && slot.handle == nil {
+	if p.slots[ref] == slot && slot.removable() {
 		delete(p.slots, ref)
 		slot.notifyLocked(false)
 		return
@@ -92,13 +110,43 @@ func (p *dexOARPool) notifyAndMaybeRemoveLocked(ref Ref, slot *dexOARSlot) {
 	slot.notifyLocked(p.slots[ref] == slot)
 }
 
-func waitDexOARSlot(ctx context.Context, wait <-chan struct{}) error {
+func (p *dexOARPool) beginCloseLocked(slot *dexOARSlot, h *dexOARHandle) {
+	if slot.handle == h {
+		slot.handle = nil
+	}
+	if h != nil {
+		h.stopIdleTimer()
+	}
+	slot.phase = slotClosing
+}
+
+func (p *dexOARPool) endCloseLocked(ref Ref, slot *dexOARSlot, h *dexOARHandle, closeErr error) {
+	slot.closeErr = poolCloseError(closeErr, h)
+	if slot.phase == slotClosing {
+		slot.phase = slotOpen
+	}
+	p.notifyAndMaybeRemoveLocked(ref, slot)
+}
+
+// waitSlotLocked waits on slot.waitCh without holding p.mu and returns with
+// p.mu held. Non-ignorable close errors are redacted and propagated.
+func (p *dexOARPool) waitSlotLocked(ctx context.Context, slot *dexOARSlot, extraIDs ...string) error {
+	wait := slot.waitCh
+	p.mu.Unlock()
+	var err error
 	select {
 	case <-wait:
-		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		err = ctx.Err()
 	}
+	p.mu.Lock()
+	if err != nil {
+		return err
+	}
+	if slot.closeErr != nil && !isIgnorableDexOARCloseErr(slot.closeErr) {
+		return poolCloseError(slot.closeErr, nil, extraIDs...)
+	}
+	return nil
 }
 
 // acquireForTurn returns either an exclusive cold-open reservation (reused=false,
@@ -113,23 +161,13 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 		}
 		slot := p.slots[ref]
 		if slot == nil {
-			slot = &dexOARSlot{opening: true, turnActive: true, waitCh: make(chan struct{})}
+			slot = &dexOARSlot{phase: slotOpening, turnActive: true, waitCh: make(chan struct{})}
 			p.slots[ref] = slot
 			p.mu.Unlock()
 			return slot, nil, false, nil
 		}
-		if slot.opening || slot.configuring || slot.closing || slot.compacting {
-			wait := slot.waitCh
-			p.mu.Unlock()
-			if err := waitDexOARSlot(ctx, wait); err != nil {
-				return nil, nil, false, err
-			}
-			p.mu.Lock()
-			closeErr := slot.closeErr
-			var err error
-			if closeErr != nil && !isIgnorableDexOARCloseErr(closeErr) {
-				err = poolCloseError(closeErr, nil, fp.externalID)
-			}
+		if slot.phase != slotOpen || slot.configuring || slot.compacting {
+			err := p.waitSlotLocked(ctx, slot, fp.externalID)
 			p.mu.Unlock()
 			if err != nil {
 				return nil, nil, false, err
@@ -152,25 +190,22 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 				p.mu.Unlock()
 				return slot, h, true, nil
 			}
-			slot.handle = nil
-			slot.closing = true
+			p.beginCloseLocked(slot, h)
 			p.mu.Unlock()
-			err := h.close(ctx)
+			closeErr := h.close(ctx)
 			p.mu.Lock()
-			slot.closeErr = poolCloseError(err, h)
-			slot.closing = false
-			p.notifyAndMaybeRemoveLocked(ref, slot)
+			p.endCloseLocked(ref, slot, h, closeErr)
 			p.mu.Unlock()
-			if err != nil && !isIgnorableDexOARCloseErr(err) {
-				return nil, nil, false, poolCloseError(err, h, fp.externalID)
+			if closeErr != nil && !isIgnorableDexOARCloseErr(closeErr) {
+				return nil, nil, false, poolCloseError(closeErr, h, fp.externalID)
 			}
-			if err != nil {
-				slog.WarnContext(ctx, "close idle OAR session", "provider", h.fp.providerID, "err", poolCloseError(err, h))
+			if closeErr != nil {
+				slog.WarnContext(ctx, "close idle OAR session", "provider", h.fp.providerID, "err", poolCloseError(closeErr, h))
 			}
 			continue
 		}
 		// Empty idle slot left from an interrupted lifecycle: take it over in place.
-		slot.opening = true
+		slot.phase = slotOpening
 		slot.turnActive = true
 		slot.ephemeral = false
 		slot.evictOnRelease = false
@@ -198,40 +233,42 @@ func (p *dexOARPool) reopenForTurn(ctx context.Context, ref Ref, slot *dexOARSlo
 		return ErrClosed
 	}
 	h := slot.handle
-	slot.handle = nil
-	slot.opening = true
-	slot.turnActive = true
 	slot.configuring = false
+	slot.turnActive = true
 	if h == nil {
+		slot.phase = slotOpening
 		slot.notifyLocked(true)
 		p.mu.Unlock()
 		return nil
 	}
-	slot.closing = true
+	p.beginCloseLocked(slot, h)
 	p.mu.Unlock()
-
-	err := h.close(ctx)
+	closeErr := h.close(ctx)
 	p.mu.Lock()
-	slot.closeErr = poolCloseError(err, h)
-	slot.closing = false
+	// Keep exclusive cold-open ownership before the next OpenSession.
+	slot.phase = slotOpening
+	slot.closeErr = poolCloseError(closeErr, h)
+	if isIgnorableDexOARCloseErr(closeErr) {
+		slot.closeErr = nil
+	}
 	p.notifyAndMaybeRemoveLocked(ref, slot)
 	p.mu.Unlock()
-	if err != nil && !isIgnorableDexOARCloseErr(err) {
-		return poolCloseError(err, h)
+	if closeErr != nil && !isIgnorableDexOARCloseErr(closeErr) {
+		return poolCloseError(closeErr, h)
 	}
 	return nil
 }
 
 func (p *dexOARPool) completeTurnOpen(ctx context.Context, ref Ref, slot *dexOARSlot, handle *dexOARHandle, independent bool) bool {
 	p.mu.Lock()
-	if p.closed || p.slots[ref] != slot || !slot.opening {
+	if p.closed || p.slots[ref] != slot || slot.phase != slotOpening {
 		p.mu.Unlock()
 		_ = handle.close(context.WithoutCancel(ctx))
 		return false
 	}
 	handle.independent = independent
 	slot.handle = handle
-	slot.opening = false
+	slot.phase = slotOpen
 	slot.configuring = false
 	slot.turnActive = true
 	slot.ephemeral = false
@@ -241,31 +278,81 @@ func (p *dexOARPool) completeTurnOpen(ctx context.Context, ref Ref, slot *dexOAR
 	return true
 }
 
-func (p *dexOARPool) abortTurnOpen(ctx context.Context, ref Ref, slot *dexOARSlot) {
+func (p *dexOARPool) abortTurnOpen(ctx context.Context, ref Ref, slot *dexOARSlot, pending ...*dexOARHandle) {
 	p.mu.Lock()
 	if p.slots[ref] != slot {
 		p.mu.Unlock()
 		return
 	}
 	h := slot.handle
+	if h == nil && len(pending) > 0 {
+		h = pending[0]
+	}
 	slot.handle = nil
-	slot.opening = false
 	slot.turnActive = false
 	slot.configuring = false
 	slot.compacting = false
+	slot.ephemeral = false
 	if h == nil {
-		delete(p.slots, ref)
-		slot.notifyLocked(false)
+		slot.phase = slotOpen
+		p.notifyAndMaybeRemoveLocked(ref, slot)
 		p.mu.Unlock()
 		return
 	}
-	slot.closing = true
+	// Close a late OpenSession handle behind the closing barrier. The original
+	// open error (e.g. context.Canceled) is preserved for the caller, so do not
+	// propagate closeErr to other waiters on this slot.
+	p.beginCloseLocked(slot, h)
 	p.mu.Unlock()
 	_ = h.close(context.WithoutCancel(ctx))
 	p.mu.Lock()
-	slot.closing = false
+	slot.phase = slotOpen
+	slot.closeErr = nil
 	p.notifyAndMaybeRemoveLocked(ref, slot)
 	p.mu.Unlock()
+}
+
+// settleSlotLocked decides whether the slot can park, close, or defer to another
+// concurrent owner. Caller holds p.mu and releases it before invoking the returned
+// closure (nil means settlement is already complete).
+func (p *dexOARPool) settleSlotLocked(ctx context.Context, ref Ref, slot *dexOARSlot, keep bool, fallback *dexOARHandle) func() error {
+	if !keep {
+		slot.evictOnRelease = true
+	}
+	if slot.phase == slotClosing || slot.turnActive || slot.compacting {
+		// Another owner (closing, active turn, or running compact) settles last.
+		slot.notifyLocked(true)
+		return nil
+	}
+	if p.closed || slot.evictOnRelease || slot.ephemeral || !keep || slot.handle == nil {
+		h := slot.handle
+		if h == nil {
+			h = fallback
+		}
+		if h == nil {
+			slot.phase = slotOpen
+			p.notifyAndMaybeRemoveLocked(ref, slot)
+			return nil
+		}
+		p.beginCloseLocked(slot, h)
+		return func() error {
+			err := h.close(ctx)
+			p.mu.Lock()
+			p.endCloseLocked(ref, slot, h, err)
+			p.mu.Unlock()
+			return err
+		}
+	}
+	h := slot.handle
+	h.stopIdleTimer()
+	timeout := cmp.Or(p.idleTimeout, defaultDexOARIdleLimit)
+	idleCtx := context.WithoutCancel(ctx)
+	h.idleTimer = time.AfterFunc(timeout, func() {
+		p.evictIfIdle(idleCtx, ref, slot, h)
+	})
+	slot.closeErr = nil
+	slot.notifyLocked(true)
+	return nil
 }
 
 // releaseTurn releases the turn's ownership. The last user closes or parks the
@@ -281,71 +368,25 @@ func (p *dexOARPool) releaseTurn(ctx context.Context, ref Ref, slot *dexOARSlot,
 	}
 	slot.turnActive = false
 	slot.configuring = false
-	if !keep {
-		slot.evictOnRelease = true
-	}
-	if slot.closing {
-		slot.notifyLocked(true)
-		p.mu.Unlock()
-		return nil
-	}
-	if slot.compacting {
-		slot.notifyLocked(true)
-		p.mu.Unlock()
-		return nil
-	}
-	if p.closed || slot.evictOnRelease {
-		h := slot.handle
-		if h == nil {
-			h = handle
-		}
-		slot.handle = nil
-		slot.closing = true
-		p.mu.Unlock()
-		var err error
-		if h != nil {
-			err = h.close(ctx)
-		}
-		p.mu.Lock()
-		slot.closeErr = poolCloseError(err, h)
-		slot.closing = false
-		p.notifyAndMaybeRemoveLocked(ref, slot)
-		p.mu.Unlock()
-		return err
-	}
-	h := slot.handle
-	if h == nil {
-		p.notifyAndMaybeRemoveLocked(ref, slot)
-		p.mu.Unlock()
-		return nil
-	}
-	h.stopIdleTimer()
-	timeout := cmp.Or(p.idleTimeout, defaultDexOARIdleLimit)
-	idleCtx := context.WithoutCancel(ctx)
-	h.idleTimer = time.AfterFunc(timeout, func() {
-		p.evictIfIdle(idleCtx, ref, slot, h)
-	})
-	slot.closeErr = nil
-	slot.notifyLocked(true)
+	settle := p.settleSlotLocked(ctx, ref, slot, keep, handle)
 	p.mu.Unlock()
+	if settle != nil {
+		return settle()
+	}
 	return nil
 }
 
 func (p *dexOARPool) evictIfIdle(ctx context.Context, ref Ref, slot *dexOARSlot, target *dexOARHandle) {
 	p.mu.Lock()
-	if p.slots[ref] != slot || slot.handle != target || slot.turnActive || slot.compacting || slot.opening || slot.configuring || slot.closing {
+	if p.slots[ref] != slot || slot.handle != target || slot.phase != slotOpen || slot.turnActive || slot.compacting || slot.configuring {
 		p.mu.Unlock()
 		return
 	}
-	slot.handle = nil
-	slot.closing = true
-	target.stopIdleTimer()
+	p.beginCloseLocked(slot, target)
 	p.mu.Unlock()
 	err := target.close(ctx)
 	p.mu.Lock()
-	slot.closeErr = poolCloseError(err, target)
-	slot.closing = false
-	p.notifyAndMaybeRemoveLocked(ref, slot)
+	p.endCloseLocked(ref, slot, target, err)
 	p.mu.Unlock()
 }
 
@@ -358,26 +399,20 @@ func (p *dexOARPool) evictIdle(ctx context.Context, ref Ref) {
 		p.mu.Unlock()
 		return
 	}
-	if slot.turnActive || slot.compacting || slot.opening || slot.configuring || slot.closing {
+	if slot.phase != slotOpen || slot.turnActive || slot.compacting || slot.configuring {
 		slot.evictOnRelease = true
 		p.mu.Unlock()
 		return
 	}
 	h := slot.handle
-	slot.handle = nil
-	slot.closing = true
-	if h != nil {
-		h.stopIdleTimer()
-	}
+	p.beginCloseLocked(slot, h)
 	p.mu.Unlock()
 	var err error
 	if h != nil {
 		err = h.close(ctx)
 	}
 	p.mu.Lock()
-	slot.closeErr = poolCloseError(err, h)
-	slot.closing = false
-	p.notifyAndMaybeRemoveLocked(ref, slot)
+	p.endCloseLocked(ref, slot, h, err)
 	p.mu.Unlock()
 }
 
@@ -392,16 +427,14 @@ func (p *dexOARPool) evictIdleMatching(ctx context.Context, match func(Ref, *dex
 	var jobs []job
 	p.mu.Lock()
 	for ref, slot := range p.slots {
-		if slot.handle == nil || slot.turnActive || slot.compacting || slot.opening || slot.configuring || slot.closing {
+		if slot.phase != slotOpen || slot.handle == nil || slot.turnActive || slot.compacting || slot.configuring {
 			continue
 		}
 		if !match(ref, slot, slot.handle) {
 			continue
 		}
 		h := slot.handle
-		h.stopIdleTimer()
-		slot.handle = nil
-		slot.closing = true
+		p.beginCloseLocked(slot, h)
 		jobs = append(jobs, job{ref: ref, slot: slot, h: h})
 	}
 	p.mu.Unlock()
@@ -409,9 +442,7 @@ func (p *dexOARPool) evictIdleMatching(ctx context.Context, match func(Ref, *dex
 	for _, j := range jobs {
 		err := j.h.close(ctx)
 		p.mu.Lock()
-		j.slot.closeErr = poolCloseError(err, j.h)
-		j.slot.closing = false
-		p.notifyAndMaybeRemoveLocked(j.ref, j.slot)
+		p.endCloseLocked(j.ref, j.slot, j.h, err)
 		p.mu.Unlock()
 	}
 }
@@ -443,7 +474,7 @@ func (p *dexOARPool) closeAll(ctx context.Context) {
 	p.mu.Lock()
 	p.closed = true
 	for ref, slot := range p.slots {
-		if slot.closing {
+		if slot.phase == slotClosing {
 			closingWaits = append(closingWaits, slot.waitCh)
 			continue
 		}
@@ -452,9 +483,7 @@ func (p *dexOARPool) closeAll(ctx context.Context) {
 			continue
 		}
 		h := slot.handle
-		h.stopIdleTimer()
-		slot.handle = nil
-		slot.closing = true
+		p.beginCloseLocked(slot, h)
 		jobs = append(jobs, job{ref: ref, slot: slot, h: h})
 	}
 	p.mu.Unlock()
@@ -463,8 +492,7 @@ func (p *dexOARPool) closeAll(ctx context.Context) {
 		err := j.h.close(ctx)
 		p.mu.Lock()
 		j.slot.closeErr = poolCloseError(err, j.h)
-		j.slot.closing = false
-		j.slot.opening = false
+		j.slot.phase = slotOpen
 		j.slot.configuring = false
 		j.slot.turnActive = false
 		j.slot.compacting = false
@@ -483,7 +511,7 @@ func (p *dexOARPool) bridgeToken(ctx context.Context, ref Ref, command, url stri
 	for {
 		p.mu.Lock()
 		slot := p.slots[ref]
-		if slot != nil && slot.compacting && !slot.ephemeral && !slot.closing {
+		if slot != nil && slot.compacting && !slot.ephemeral && slot.phase != slotClosing {
 			waitCh := slot.waitCh
 			p.mu.Unlock()
 			select {
@@ -493,7 +521,7 @@ func (p *dexOARPool) bridgeToken(ctx context.Context, ref Ref, command, url stri
 				return ""
 			}
 		}
-		if p.closed || slot == nil || slot.opening || slot.configuring || slot.closing || slot.turnActive || slot.compacting || slot.ephemeral || slot.handle == nil || !slot.handle.mcpReady {
+		if p.closed || slot == nil || slot.phase != slotOpen || slot.configuring || slot.turnActive || slot.compacting || slot.ephemeral || slot.handle == nil || !slot.handle.mcpReady {
 			p.mu.Unlock()
 			return ""
 		}
@@ -512,7 +540,7 @@ func (p *dexOARPool) lookup(ref Ref) (handle *dexOARHandle, active bool, ok bool
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	slot := p.slots[ref]
-	if slot == nil || slot.opening || slot.closing || slot.ephemeral || slot.handle == nil {
+	if slot == nil || slot.phase != slotOpen || slot.ephemeral || slot.handle == nil {
 		return nil, false, false
 	}
 	return slot.handle, slot.turnActive, true
@@ -522,7 +550,7 @@ func (p *dexOARPool) steerTarget(ref Ref) (*dexOARHandle, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	slot := p.slots[ref]
-	if slot == nil || slot.opening || slot.closing || slot.ephemeral || slot.handle == nil || !slot.turnActive {
+	if slot == nil || slot.phase != slotOpen || slot.ephemeral || slot.handle == nil || !slot.turnActive {
 		return nil, ErrDexOARNoActiveSession
 	}
 	h := slot.handle
@@ -546,30 +574,22 @@ func (p *dexOARPool) acquireForCompact(ctx context.Context, ref Ref, conn any, r
 		}
 		slot := p.slots[ref]
 		if slot == nil {
-			slot = &dexOARSlot{opening: true, compacting: true, ephemeral: true, waitCh: make(chan struct{})}
+			slot = &dexOARSlot{phase: slotOpening, compacting: true, ephemeral: true, waitCh: make(chan struct{})}
 			p.slots[ref] = slot
 			p.mu.Unlock()
 			return slot, nil, true, nil
 		}
-		if slot.closing {
-			waitCh := slot.waitCh
-			p.mu.Unlock()
-			if err := waitDexOARSlot(ctx, waitCh); err != nil {
-				return nil, nil, false, err
-			}
-			p.mu.Lock()
-			closeErr := slot.closeErr
-			var err error
-			if closeErr != nil && !isIgnorableDexOARCloseErr(closeErr) {
-				err = poolCloseError(closeErr, nil, externalID)
-			}
+		if slot.phase == slotClosing {
+			err := p.waitSlotLocked(ctx, slot, externalID)
 			p.mu.Unlock()
 			if err != nil {
 				return nil, nil, false, err
 			}
 			continue
 		}
-		if slot.opening || slot.configuring || slot.compacting {
+		// Different busy policy from acquireForTurn: never wait on an open or
+		// configuration in progress, and never compact twice concurrently.
+		if slot.phase == slotOpening || slot.configuring || slot.compacting {
 			p.mu.Unlock()
 			return nil, nil, false, ErrBusy
 		}
@@ -589,15 +609,11 @@ func (p *dexOARPool) acquireForCompact(ctx context.Context, ref Ref, conn any, r
 				p.mu.Unlock()
 				return nil, nil, false, ErrBusy
 			}
-			h.stopIdleTimer()
-			slot.handle = nil
-			slot.closing = true
+			p.beginCloseLocked(slot, h)
 			p.mu.Unlock()
 			closeErr := h.close(ctx)
 			p.mu.Lock()
-			slot.closeErr = poolCloseError(closeErr, h, externalID)
-			slot.closing = false
-			p.notifyAndMaybeRemoveLocked(ref, slot)
+			p.endCloseLocked(ref, slot, h, closeErr)
 			p.mu.Unlock()
 			if closeErr != nil && !isIgnorableDexOARCloseErr(closeErr) {
 				return nil, nil, false, poolCloseError(closeErr, h, externalID)
@@ -605,10 +621,11 @@ func (p *dexOARPool) acquireForCompact(ctx context.Context, ref Ref, conn any, r
 			continue
 		}
 		// Empty idle slot: occupy for cold compact.
-		slot.opening = true
+		slot.phase = slotOpening
 		slot.compacting = true
 		slot.ephemeral = true
 		slot.turnActive = false
+		slot.configuring = false
 		slot.evictOnRelease = false
 		slot.closeErr = nil
 		p.mu.Unlock()
@@ -618,9 +635,9 @@ func (p *dexOARPool) acquireForCompact(ctx context.Context, ref Ref, conn any, r
 
 func (p *dexOARPool) completeColdCompactOpen(ctx context.Context, ref Ref, slot *dexOARSlot, tempHandle *dexOARHandle) {
 	p.mu.Lock()
-	if p.slots[ref] == slot {
+	if p.slots[ref] == slot && slot.phase == slotOpening {
 		slot.handle = tempHandle
-		slot.opening = false
+		slot.phase = slotOpen
 		slot.notifyLocked(true)
 		p.mu.Unlock()
 		return
@@ -635,8 +652,6 @@ func (p *dexOARPool) completeColdCompactOpen(ctx context.Context, ref Ref, slot 
 // present, retains the handle and is responsible for its final release.
 func (p *dexOARPool) finishCompact(ctx context.Context, ref Ref, slot *dexOARSlot, keep bool) error {
 	p.mu.Lock()
-	slot.compacting = false
-	slot.opening = false
 	if p.slots[ref] != slot {
 		h := slot.handle
 		p.mu.Unlock()
@@ -645,77 +660,16 @@ func (p *dexOARPool) finishCompact(ctx context.Context, ref Ref, slot *dexOARSlo
 		}
 		return nil
 	}
-	if slot.turnActive {
-		slot.notifyLocked(true)
-		p.mu.Unlock()
-		return nil
+	if slot.phase == slotOpening {
+		slot.phase = slotOpen
 	}
-	if p.closed || slot.evictOnRelease || slot.ephemeral || !keep || slot.handle == nil {
-		h := slot.handle
-		slot.handle = nil
-		slot.closing = h != nil
-		p.mu.Unlock()
-		var err error
-		if h != nil {
-			err = h.close(ctx)
-		}
-		p.mu.Lock()
-		slot.closeErr = poolCloseError(err, h)
-		slot.closing = false
-		p.notifyAndMaybeRemoveLocked(ref, slot)
-		p.mu.Unlock()
-		return err
-	}
-	h := slot.handle
-	h.stopIdleTimer()
-	timeout := cmp.Or(p.idleTimeout, defaultDexOARIdleLimit)
-	idleCtx := context.WithoutCancel(ctx)
-	h.idleTimer = time.AfterFunc(timeout, func() {
-		p.evictIfIdle(idleCtx, ref, slot, h)
-	})
-	slot.closeErr = nil
-	slot.notifyLocked(true)
+	slot.compacting = false
+	settle := p.settleSlotLocked(ctx, ref, slot, keep, nil)
 	p.mu.Unlock()
+	if settle != nil {
+		return settle()
+	}
 	return nil
-}
-
-// Test and lifecycle helpers operating on already-open handles.
-func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandle) bool {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return false
-	}
-	slot := p.slots[ref]
-	if slot == nil {
-		slot = &dexOARSlot{waitCh: make(chan struct{})}
-		p.slots[ref] = slot
-	}
-	old := slot.handle
-	slot.handle = h
-	slot.opening = false
-	slot.configuring = false
-	slot.turnActive = true
-	slot.closing = false
-	slot.ephemeral = false
-	slot.evictOnRelease = false
-	slot.closeErr = nil
-	slot.notifyLocked(true)
-	p.mu.Unlock()
-	if old != nil && old != h {
-		_ = old.close(ctx)
-	}
-	return true
-}
-
-func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) {
-	p.mu.Lock()
-	slot := p.slots[ref]
-	p.mu.Unlock()
-	if slot == nil || slot.handle != h {
-		return
-	}
-	_ = p.releaseTurn(ctx, ref, slot, h, true)
 }
 
 func (a *Bots) dexOARPool() *dexOARPool {

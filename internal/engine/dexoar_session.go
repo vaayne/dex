@@ -451,6 +451,13 @@ func redactDexOARError(err error, ids ...string) error {
 	return &privateError{message: msg, cause: err}
 }
 
+func shouldCleanLateDexOAROpen(ctx context.Context, err error) bool {
+	if err == nil || errors.Is(err, outbound.ErrOffline) || errors.Is(err, dexoar.ErrClosed) {
+		return false
+	}
+	return ctx.Err() != nil || errors.Is(err, outbound.ErrUnknown)
+}
+
 func compactDexOARError(err error, remote bool, ids ...string) error {
 	if err == nil {
 		return nil
@@ -499,7 +506,7 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		}
 		keep := true
 		defer func() {
-			if closeErr := pool.finishCompact(ctx, ref, slot, keep); closeErr != nil {
+			if closeErr := pool.finishCompact(ctx, ref, slot, keep); closeErr != nil && !isIgnorableDexOARCloseErr(closeErr) {
 				slog.WarnContext(ctx, "close compacted OAR session", "err", redactDexOARError(closeErr, b.ExternalID))
 			}
 		}()
@@ -513,12 +520,24 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 					return dexoar.ControlOutcome{}, redactDexOARError(err, b.ExternalID)
 				}
 			}
-			res, err := api.OpenSession(ctx, dexoar.OpenParams{
+			openParams := dexoar.OpenParams{
+				HandleID:  uuid.NewV4().String(),
 				RuntimeID: b.Runtime,
 				Cwd:       b.Cwd,
 				Resume:    b.ExternalID,
-			}, nil)
+			}
+			res, err := api.OpenSession(ctx, openParams, nil)
 			if err != nil {
+				if shouldCleanLateDexOAROpen(ctx, err) {
+					// Close behind the slot closing barrier so finishCompact waits for
+					// the late writer cleanup before releasing slot waiters.
+					pool.completeColdCompactOpen(ctx, ref, slot, &dexOARHandle{
+						handleID: openParams.HandleID,
+						api:      api,
+						conn:     conn,
+						fp:       dexOARFingerprint{externalID: b.ExternalID},
+					})
+				}
 				return dexoar.ControlOutcome{}, compactDexOARError(err, remote, b.ExternalID)
 			}
 			h = &dexOARHandle{
@@ -560,12 +579,19 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		}
 	}
 
-	res, err := api.OpenSession(ctx, dexoar.OpenParams{
+	openParams := dexoar.OpenParams{
+		HandleID:  uuid.NewV4().String(),
 		RuntimeID: b.Runtime,
 		Cwd:       b.Cwd,
 		Resume:    b.ExternalID,
-	}, nil)
+	}
+	res, err := api.OpenSession(ctx, openParams, nil)
 	if err != nil {
+		if shouldCleanLateDexOAROpen(ctx, err) {
+			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = api.CloseSession(clean, openParams.HandleID)
+			cancel()
+		}
 		return dexoar.ControlOutcome{}, compactDexOARError(err, remote, b.ExternalID)
 	}
 	defer func() {

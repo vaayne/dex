@@ -40,6 +40,7 @@ interface ActiveSession {
 declare const __OAR_VERSION__: string;
 const OAR_VERSION = typeof __OAR_VERSION__ === "string" ? __OAR_VERSION__ : "unknown";
 const sessions = new Map<string, ActiveSession>();
+const openingHandles = new Map<string, { canceled: boolean; done: Promise<void> }>();
 const activeLogins = new Map<string, AbortController>();
 let shuttingDown = false;
 
@@ -432,49 +433,70 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       const cwd = strParam(params, "cwd");
       if (!cwd) throw new Error("cwd is required");
       const rt = getRuntime(strParam(params, "runtimeId") ?? "");
-      const inst = await probeAvailable(rt);
-      let forkOpt: { through?: string } | undefined;
-      if (params.fork && typeof params.fork === "object" && !Array.isArray(params.fork)) {
-        const through = strParam(params.fork as Record<string, unknown>, "through");
-        forkOpt = through ? { through } : {};
-      }
-      const model = strParam(params, "model");
-      const effort = strParam(params, "effort");
-      const resume = strParam(params, "resume");
-      const appendSystemPrompt = strParam(params, "appendSystemPrompt");
-      const opts: SessionOptions = {
-        cwd,
-        ...(model ? { model } : {}),
-        ...(effort ? { effort } : {}),
-        ...(resume ? { resume } : {}),
-        ...(forkOpt ? { fork: forkOpt } : {}),
-        ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
-        ...(Array.isArray(params.mcpServers) && params.mcpServers.length > 0
-          ? { mcpServers: params.mcpServers as SessionOptions["mcpServers"] }
-          : {}),
-        retainedRecords:
-          typeof params.retainedRecords === "number" &&
-          Number.isInteger(params.retainedRecords) &&
-          params.retainedRecords > 0
-            ? params.retainedRecords
-            : 500,
-      };
-      const session = await rt.session(inst, opts);
       const handleId = strParam(params, "handleId") ?? crypto.randomUUID();
-      if (sessions.has(handleId)) {
-        await session.dispose();
+      if (sessions.has(handleId) || openingHandles.has(handleId)) {
         throw new Error(`handleId already active: ${handleId}`);
       }
-      const unsubscribe = session.events((event) => {
-        notify("session.event", { handleId, sessionId: session.id, event });
-      });
-      sessions.set(handleId, { handleId, runtimeId: rt.id, session, unsubscribe });
-      return {
-        handleId,
-        sessionId: session.id,
-        runtimeId: rt.id,
-        capabilities: serializeCapabilities(rt, inst, session),
+      let markDone!: () => void;
+      const entry = {
+        canceled: false,
+        done: new Promise<void>((resolve) => {
+          markDone = resolve;
+        }),
       };
+      // Register before awaiting installation probes so an early session.close
+      // cancels this open before rt.session can spawn a writer.
+      openingHandles.set(handleId, entry);
+      try {
+        const inst = await probeAvailable(rt);
+        if (entry.canceled || shuttingDown || sessions.has(handleId)) {
+          throw new Error("session open canceled");
+        }
+        let forkOpt: { through?: string } | undefined;
+        if (params.fork && typeof params.fork === "object" && !Array.isArray(params.fork)) {
+          const through = strParam(params.fork as Record<string, unknown>, "through");
+          forkOpt = through ? { through } : {};
+        }
+        const model = strParam(params, "model");
+        const effort = strParam(params, "effort");
+        const resume = strParam(params, "resume");
+        const appendSystemPrompt = strParam(params, "appendSystemPrompt");
+        const opts: SessionOptions = {
+          cwd,
+          ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
+          ...(resume ? { resume } : {}),
+          ...(forkOpt ? { fork: forkOpt } : {}),
+          ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
+          ...(Array.isArray(params.mcpServers) && params.mcpServers.length > 0
+            ? { mcpServers: params.mcpServers as SessionOptions["mcpServers"] }
+            : {}),
+          retainedRecords:
+            typeof params.retainedRecords === "number" &&
+            Number.isInteger(params.retainedRecords) &&
+            params.retainedRecords > 0
+              ? params.retainedRecords
+              : 500,
+        };
+        const session = await rt.session(inst, opts);
+        if (entry.canceled || shuttingDown || sessions.has(handleId)) {
+          await session.dispose();
+          throw new Error("session open canceled");
+        }
+        const unsubscribe = session.events((event) => {
+          notify("session.event", { handleId, sessionId: session.id, event });
+        });
+        sessions.set(handleId, { handleId, runtimeId: rt.id, session, unsubscribe });
+        return {
+          handleId,
+          sessionId: session.id,
+          runtimeId: rt.id,
+          capabilities: serializeCapabilities(rt, inst, session),
+        };
+      } finally {
+        openingHandles.delete(handleId);
+        markDone();
+      }
     }
 
     case "session.input": {
@@ -541,6 +563,22 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "session.close": {
+      const handleId = typeof params.handleId === "string" ? params.handleId : "";
+      const opening = handleId ? openingHandles.get(handleId) : undefined;
+      if (opening) {
+        opening.canceled = true;
+        await opening.done;
+        const late = sessions.get(handleId);
+        if (late) {
+          late.unsubscribe();
+          try {
+            await late.session.dispose();
+          } finally {
+            sessions.delete(late.handleId);
+          }
+        }
+        return { ok: true, handleId };
+      }
       const active = getSession(params.handleId);
       active.unsubscribe();
       try {
@@ -564,6 +602,10 @@ async function shutdown(reason: string): Promise<void> {
     controller.abort();
   }
   activeLogins.clear();
+  for (const entry of openingHandles.values()) {
+    entry.canceled = true;
+  }
+  await Promise.allSettled([...openingHandles.values()].map((entry) => entry.done));
   const all = [...sessions.values()];
   sessions.clear();
   await Promise.allSettled(
