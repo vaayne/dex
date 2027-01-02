@@ -21,32 +21,37 @@ export function DirectoryBrowser({
   onChange,
   disabled,
   inherited,
+  placeholder,
 }: {
-  botId: string;
+  botId?: string;
   runnerId: string;
   value: string;
   onChange: (path: string) => void;
   disabled: boolean;
   inherited: string;
+  placeholder?: string;
 }) {
   const [view, setView] = useState<"recent" | "browse">();
   const [path, setPath] = useState("");
 
   const recent = useQuery({
-    ...listRecentWorkdirsOptions({ path: { botId }, query: { runnerId } }),
-    enabled: view === "recent",
+    ...listRecentWorkdirsOptions({ path: { botId: botId ?? "" }, query: { runnerId } }),
+    enabled: Boolean(botId) && view === "recent",
     staleTime: 0,
     retry: false,
   });
 
+  const listQuery = botId ? { path, botId, runnerId } : { path, runnerId };
+
   const listing = useQuery({
-    ...listDirectoriesOptions({ query: { path, botId, runnerId } }),
-    enabled: view === "browse",
+    ...listDirectoriesOptions({ query: listQuery }),
+    enabled: view === "browse" && Boolean(runnerId),
     staleTime: 0,
     retry: false,
   });
 
   function browse(next: string) {
+    if (disabled || !runnerId) return;
     setView("browse");
     setPath(next || "~");
     onChange(next || "~");
@@ -59,7 +64,7 @@ export function DirectoryBrowser({
       <legend className="mb-1 text-xs font-medium">Working directory</legend>
       <Input
         aria-label="Directory path"
-        placeholder={inherited || "Bot workspace"}
+        placeholder={placeholder ?? (inherited || "Bot workspace")}
         value={value}
         className="max-sm:h-11 max-sm:text-base"
         onChange={(e) => {
@@ -69,20 +74,23 @@ export function DirectoryBrowser({
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            browse(value || inherited);
+
+            if (!disabled) browse(value || inherited);
           }
         }}
       />
       <div className="flex flex-wrap gap-x-1 gap-y-3">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-pressed={view === "recent"}
-          onClick={() => setView("recent")}
-        >
-          Recent
-        </Button>
+        {botId ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-pressed={view === "recent"}
+            onClick={() => setView("recent")}
+          >
+            Recent
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"

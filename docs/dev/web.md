@@ -134,9 +134,10 @@ change. Escape stops generation only when no overlay has focus or is open.
 Chat shows a static title, an optional Remote desktop action and the Board icon.
 Compact layouts show Remote desktop for an online Runner or an open connection.
 Use the gear beside a Project to open `/projects/$projectId/settings`.
-This page edits the Project and manages its Channels. Links from Project settings
-or a confirmed Project Session set the project filter in the resource URL.
-Choosing All removes the filter. Global entries start without a Project.
+This page edits the Project details, icon, default location, and instructions,
+and manages its Channels in place without navigating away. Links from Workspace
+navigation or a confirmed Project Session set the project filter in the resource
+URL. Choosing All removes the filter. Global entries start without a Project.
 Back returns to the source entry. Direct Project settings links return to Projects
 on phone hosts that support it and to Project Main elsewhere.
 On Bot sub-pages the header shows a breadcrumb instead of the

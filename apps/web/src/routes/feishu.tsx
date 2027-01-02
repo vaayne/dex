@@ -20,7 +20,6 @@ import {
   Steps,
   TurnOff,
 } from "../components/channel-kit";
-import { Confirm } from "../components/confirm";
 import { refreshSettings as refresh } from "../lib/queries";
 import type { Feishu, FeishuSetup } from "../api/generated/types.gen";
 
@@ -277,12 +276,14 @@ export function FeishuChannel({ settings }: { settings: Feishu }) {
         <li>Send text, rich text, images or files up to 20 MB.</li>
         <li>Groups and threads are not supported.</li>
       </HowToUse>
-      {connected ? <TurnOff channel="feishu" onTurnOff={() => setOff(true)} /> : null}
-      {off ? (
-        <Confirm
+      {connected ? (
+        <TurnOff
+          channel="feishu"
+          open={off}
           title="Turn off Feishu / Lark?"
           description="dex stops the bot and forgets its credentials. Past chats stay."
           confirmLabel="Turn off"
+          onOpen={() => setOff(true)}
           onCancel={() => setOff(false)}
           onConfirm={() => remove.mutate({ path: { channelId } })}
           pending={remove.isPending}

@@ -12,7 +12,6 @@ import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input } from "./form";
 import { Facts, Mono, Note, Panel, Section } from "./page";
-import { Confirm } from "./confirm";
 import { useChannelId, ChannelState, HowToUse, Notifications, Steps, TurnOff } from "./channel-kit";
 
 const loginText: Record<WechatLogin["status"], string> = {
@@ -173,12 +172,14 @@ export function WechatChannel({ settings }: { settings: Settings }) {
         </>
       ) : null}
       <HowToUse channel="wechat" />
-      {account.enabled ? <TurnOff channel="wechat" onTurnOff={() => setOff(true)} /> : null}
-      {off ? (
-        <Confirm
+      {account.enabled ? (
+        <TurnOff
+          channel="wechat"
+          open={off}
           title="Turn off WeChat?"
           description="dex stops the bot and forgets its credentials. Past sessions remain available. Scan again to reconnect."
           confirmLabel="Turn off"
+          onOpen={() => setOff(true)}
           onCancel={() => setOff(false)}
           onConfirm={() => deletion.mutate({ path: { channelId } })}
           pending={deletion.isPending}

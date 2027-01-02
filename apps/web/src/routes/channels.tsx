@@ -1,7 +1,11 @@
 import { ChannelList, ChannelDestination, useChannelSwitch } from "../components/channel-destination";
-import type { Telegram as Settings, TelegramOptions } from "../api/generated/types.gen";
+import type {
+  GetChannelSettingsResponse,
+  Telegram as Settings,
+  TelegramOptions,
+} from "../api/generated/types.gen";
 import { useBotId } from "../lib/bot-scope";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
@@ -14,8 +18,8 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { errorText, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
+import { ArrowLeft } from "lucide-react";
 import { WechatChannel } from "../components/wechat-channel";
-import { Confirm } from "../components/confirm";
 import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Input, SavedSecret, Select, Textarea } from "../components/form";
@@ -25,6 +29,8 @@ import {
   ChannelState,
   ChannelAccount,
   useChannelId,
+  useChannelInDrawer,
+  useChannelPending,
   HowToUse,
   Notifications,
   Steps,
@@ -86,37 +92,114 @@ export function BotChannelsSection() {
   );
 }
 
-export function ChannelAccountPage({ id }: { id: string }) {
+export function ChannelAccountEditor({
+  id,
+  projectId,
+  onClose,
+  onPendingChange,
+}: {
+  id: string;
+  projectId?: string;
+  onClose?: () => void;
+  onPendingChange?: (pending: boolean) => void;
+}) {
   const saved = useQuery({
     ...getChannelSettingsOptions({ path: { channelId: id } }),
     refetchInterval: 3000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
-  const target = useChannelSwitch();
+  const isProject = Boolean(projectId);
+
+  const ownedByProject =
+    !projectId ||
+    !saved.data ||
+    (saved.data.binding.target.type === "project" && saved.data.binding.target.id === projectId);
+
+  useEffect(() => {
+    if (!ownedByProject) onPendingChange?.(false);
+  }, [ownedByProject, onPendingChange]);
 
   if (saved.isError && !saved.data)
     return <Failure title="Could not load channel" error={saved.error} retry={() => void saved.refetch()} />;
 
   if (!saved.data) return <Loading />;
-  const { binding, telegram, wechat, feishu } = saved.data;
+
+  if (!ownedByProject) {
+    return (
+      <div className="space-y-4">
+        <Note>This channel is no longer connected to this Project.</Note>
+        {onClose ? (
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Close
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
-    <FramedPage title={channelInfo[binding.platform].name + " · " + (binding.accountId || id)}>
-      <Section
-        title="Destination"
-        caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
+    <>
+      {saved.isError ? (
+        <div className="pb-4">
+          <Failure title="Could not refresh channel" error={saved.error} retry={() => void saved.refetch()} />
+        </div>
+      ) : null}
+      <ChannelAccountBody id={id} data={saved.data} inDrawer={isProject} onPendingChange={onPendingChange} />
+    </>
+  );
+}
+
+function ChannelAccountBody({
+  id,
+  data,
+  inDrawer,
+  onPendingChange,
+}: {
+  id: string;
+  data: GetChannelSettingsResponse;
+  inDrawer: boolean;
+  onPendingChange?: (pending: boolean) => void;
+}) {
+  const target = useChannelSwitch();
+  const [editing, setEditing] = useState(false);
+  const { binding, telegram, wechat, feishu } = data;
+  const hideDestination = inDrawer && editing;
+
+  useEffect(() => {
+    if (!inDrawer) return;
+    onPendingChange?.(target.isPending);
+
+    return () => onPendingChange?.(false);
+  }, [inDrawer, onPendingChange, target.isPending]);
+
+  return (
+    <>
+      {!hideDestination ? (
+        <Section
+          title="Destination"
+          caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
+        >
+          <Panel>
+            <div className="p-4">
+              <ChannelDestination binding={binding} target={target} editor />
+              {target.isError && <Failure title="Could not switch destination" error={target.error} />}
+            </div>
+          </Panel>
+        </Section>
+      ) : null}
+      <ChannelAccount
+        value={{
+          id,
+          botId: !inDrawer && binding.target.type === "bot" ? binding.target.id : "",
+          inDrawer,
+          setPending: onPendingChange,
+        }}
       >
-        <Panel>
-          <div className="p-4">
-            <ChannelDestination binding={binding} target={target} editor />
-            {target.isError && <Failure title="Could not switch destination" error={target.error} />}
-          </div>
-        </Panel>
-      </Section>
-      <ChannelAccount value={{ id, botId: binding.target.type === "bot" ? binding.target.id : "" }}>
         <fieldset key={id + ":" + binding.version} className="min-w-0" disabled={target.isPending}>
           {telegram ? (
-            <Telegram settings={telegram} />
+            <Telegram settings={telegram} showManager={!inDrawer} onEditingChange={setEditing} />
           ) : wechat ? (
             <WechatChannel settings={wechat} />
           ) : (
@@ -124,16 +207,46 @@ export function ChannelAccountPage({ id }: { id: string }) {
           )}
         </fieldset>
       </ChannelAccount>
+    </>
+  );
+}
+
+export function ChannelAccountPage({ id }: { id: string }) {
+  const saved = useQuery({
+    ...getChannelSettingsOptions({ path: { channelId: id } }),
+    refetchInterval: 3000,
+  });
+
+  if (saved.isError && !saved.data)
+    return <Failure title="Could not load channel" error={saved.error} retry={() => void saved.refetch()} />;
+
+  if (!saved.data) return <Loading />;
+  const { binding } = saved.data;
+
+  return (
+    <FramedPage title={channelInfo[binding.platform].name + " · " + (binding.accountId || id)}>
+      <ChannelAccountBody id={id} data={saved.data} inDrawer={false} />
     </FramedPage>
   );
 }
 
-function Telegram({ settings }: { settings: Settings }) {
+function Telegram({
+  settings,
+  showManager = true,
+  onEditingChange,
+}: {
+  settings: Settings;
+  showManager?: boolean;
+  onEditingChange?: (editing: boolean) => void;
+}) {
   const channelId = useChannelId();
+  const inDrawer = useChannelInDrawer();
   const { notify } = useApp();
   const telegram = settings;
   const [edit, setEdit] = useState(false);
   const [off, setOff] = useState(false);
+  const editTriggerRef = useRef<HTMLButtonElement>(null);
+  const wasEditingRef = useRef(false);
   const pairing = useMutation(createTelegramPairingMutation({ path: { channelId } }));
 
   const deletion = useMutation({
@@ -145,6 +258,27 @@ function Telegram({ settings }: { settings: Settings }) {
     },
   });
 
+  useEffect(() => {
+    onEditingChange?.(inDrawer && edit);
+
+    if (inDrawer && !edit && wasEditingRef.current) editTriggerRef.current?.focus();
+    wasEditingRef.current = edit;
+  }, [edit, inDrawer, onEditingChange]);
+
+  useEffect(() => {
+    return () => onEditingChange?.(false);
+  }, [onEditingChange]);
+
+  if (inDrawer && edit) {
+    return (
+      <TelegramInlineEdit
+        settings={settings}
+        onClose={() => setEdit(false)}
+        onNeedsPairing={() => pairing.mutate({ path: { channelId } })}
+      />
+    );
+  }
+
   return (
     <>
       <Section
@@ -153,7 +287,7 @@ function Telegram({ settings }: { settings: Settings }) {
           <div className="flex items-center gap-2">
             <ChannelState channel="telegram" state={telegram.status.state} />
             {telegram.enabled ? (
-              <Button size="sm" variant="secondary" onClick={() => setEdit(true)}>
+              <Button ref={editTriggerRef} size="sm" variant="secondary" onClick={() => setEdit(true)}>
                 Edit
               </Button>
             ) : null}
@@ -188,7 +322,7 @@ function Telegram({ settings }: { settings: Settings }) {
               <li>Enter the token in Dex.</li>
             </Steps>
             {!telegram.managedCreationAvailable ? (
-              <Button className="mt-4" size="sm" onClick={() => setEdit(true)}>
+              <Button ref={editTriggerRef} className="mt-4" size="sm" onClick={() => setEdit(true)}>
                 Connect bot
               </Button>
             ) : null}
@@ -197,6 +331,7 @@ function Telegram({ settings }: { settings: Settings }) {
         <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
           {!telegram.enabled && telegram.managedCreationAvailable ? (
             <Button
+              ref={editTriggerRef}
               size="sm"
               variant={telegram.managedCreationAvailable ? "accent" : "default"}
               onClick={() => setEdit(true)}
@@ -266,7 +401,7 @@ function Telegram({ settings }: { settings: Settings }) {
           <Notifications channel="telegram" />
         </>
       ) : null}
-      <TelegramManagerSettings telegram={telegram} />
+      {showManager ? <TelegramManagerSettings telegram={telegram} /> : null}
       <HowToUse channel="telegram">
         <li>Send text, images or files in a private chat with the bot.</li>
         <li>Dex ignores Telegram messages outside private chats.</li>
@@ -285,10 +420,18 @@ function Telegram({ settings }: { settings: Settings }) {
       {telegram.enabled ? (
         <TurnOff
           channel="telegram"
-          onTurnOff={() => {
+          open={off}
+          title="Turn off Telegram?"
+          description="dex stops reading the bot and forgets the saved token. The main timeline stays. To turn Telegram on again, enter the token again."
+          confirmLabel="Turn off"
+          onOpen={() => {
             deletion.reset();
             setOff(true);
           }}
+          onCancel={() => setOff(false)}
+          onConfirm={() => deletion.mutate({ path: { channelId } })}
+          pending={deletion.isPending}
+          error={deletion.error}
         />
       ) : null}
       {edit ? (
@@ -296,17 +439,6 @@ function Telegram({ settings }: { settings: Settings }) {
           settings={settings}
           onClose={() => setEdit(false)}
           onNeedsPairing={() => pairing.mutate({ path: { channelId } })}
-        />
-      ) : null}
-      {off ? (
-        <Confirm
-          title="Turn off Telegram?"
-          description="dex stops reading the bot and forgets the saved token. The main timeline stays. To turn Telegram on again, enter the token again."
-          confirmLabel="Turn off"
-          onCancel={() => setOff(false)}
-          onConfirm={() => deletion.mutate({ path: { channelId } })}
-          pending={deletion.isPending}
-          error={deletion.error}
         />
       ) : null}
     </>
@@ -326,7 +458,7 @@ function parseUsers(text: string) {
   return { users: fields.map(Number), error: "" };
 }
 
-function TelegramDialog({
+function useTelegramForm({
   settings,
   onClose,
   onNeedsPairing,
@@ -367,26 +499,13 @@ function TelegramDialog({
     save.mutate({ path: { channelId }, body: { token: token.trim(), allowedUsers: parsed.users, options } });
   }
 
-  return (
-    <AdaptiveOverlay
-      title={saved ? "Edit Telegram" : "Connect Telegram"}
-      description="Create a bot with @BotFather. Save the token, then use a pairing link to allow your account."
-      pending={save.isPending}
-      onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" variant="secondary" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button size="sm" onClick={submit} disabled={save.isPending}>
-            {save.isPending ? (
-              <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
-            ) : null}
-            {save.isPending ? "Saving…" : "Save Telegram"}
-          </Button>
-        </>
-      }
-    >
+  const title = saved ? "Edit Telegram" : "Connect Telegram";
+
+  const description =
+    "Create a bot with @BotFather. Save the token, then use a pairing link to allow your account.";
+
+  const form = (
+    <>
       <form
         className="flex flex-col gap-4"
         noValidate
@@ -462,6 +581,120 @@ function TelegramDialog({
           }
         />
       ) : null}
+    </>
+  );
+
+  const actions = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+        onClick={onClose}
+        disabled={save.isPending}
+      >
+        Cancel
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        className="max-sm:min-h-11 pointer-coarse:min-h-11"
+        onClick={submit}
+        disabled={save.isPending}
+      >
+        {save.isPending ? (
+          <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
+        ) : null}
+        {save.isPending ? "Saving…" : "Save Telegram"}
+      </Button>
+    </>
+  );
+
+  return { title, description, pending: save.isPending, form, actions };
+}
+
+function TelegramInlineEdit({
+  settings,
+  onClose,
+  onNeedsPairing,
+}: {
+  settings: Settings;
+  onClose: () => void;
+  onNeedsPairing: () => void;
+}) {
+  const setPending = useChannelPending();
+  const backRef = useRef<HTMLButtonElement>(null);
+
+  const { title, description, pending, form, actions } = useTelegramForm({
+    settings,
+    onClose,
+    onNeedsPairing,
+  });
+
+  useEffect(() => {
+    backRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    setPending?.(pending);
+
+    return () => setPending?.(false);
+  }, [pending, setPending]);
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <Button
+          ref={backRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="Back to Telegram"
+          className="-ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+          disabled={pending}
+          onClick={onClose}
+        >
+          <ArrowLeft />
+          Back
+        </Button>
+        <div>
+          <h3 className="text-base font-semibold text-foreground">{title}</h3>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
+        </div>
+      </div>
+      {form}
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+        {actions}
+      </div>
+    </div>
+  );
+}
+
+function TelegramDialog({
+  settings,
+  onClose,
+  onNeedsPairing,
+}: {
+  settings: Settings;
+  onClose: () => void;
+  onNeedsPairing: () => void;
+}) {
+  const { title, description, pending, form, actions } = useTelegramForm({
+    settings,
+    onClose,
+    onNeedsPairing,
+  });
+
+  return (
+    <AdaptiveOverlay
+      title={title}
+      description={description}
+      pending={pending}
+      onClose={onClose}
+      footer={actions}
+    >
+      {form}
     </AdaptiveOverlay>
   );
 }

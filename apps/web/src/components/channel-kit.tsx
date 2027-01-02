@@ -1,10 +1,11 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   getNotificationTargetsOptions,
   setPrimaryNotificationTargetMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 
+import { Confirm } from "./confirm";
 import { Failure } from "./feedback";
 import { Mono, Note, Panel, Section } from "./page";
 import { Badge } from "./ui/badge";
@@ -13,8 +14,16 @@ import { Button } from "./ui/button";
 // Every channel page uses this frame and the same sections in the same order: Connection, Who can
 // use it, Notifications, Commands and limits, Turn off. The channel files own only the first two.
 
-export const ChannelAccount = createContext({ id: "", botId: "" });
+export const ChannelAccount = createContext<{
+  id: string;
+  botId: string;
+  inDrawer: boolean;
+  setPending?: (pending: boolean) => void;
+}>({ id: "", botId: "", inDrawer: false });
+
 export const useChannelId = () => useContext(ChannelAccount).id;
+export const useChannelInDrawer = () => useContext(ChannelAccount).inDrawer;
+export const useChannelPending = () => useContext(ChannelAccount).setPending;
 
 export type ChannelId = "telegram" | "wechat" | "feishu";
 
@@ -157,12 +166,105 @@ export function HowToUse({ channel, children }: { channel: ChannelId; children?:
   );
 }
 
-export function TurnOff({ channel, onTurnOff }: { channel: ChannelId; onTurnOff: () => void }) {
+export function TurnOff({
+  channel,
+  open,
+  title,
+  description,
+  confirmLabel = "Turn off",
+  pending,
+  error,
+  onOpen,
+  onCancel,
+  onConfirm,
+}: {
+  channel: ChannelId;
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  pending: boolean;
+  error?: unknown;
+  onOpen: () => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const inDrawer = useChannelInDrawer();
+  const setPending = useChannelPending();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    setPending?.(pending);
+
+    return () => setPending?.(false);
+  }, [pending, setPending]);
+
+  useEffect(() => {
+    if (inDrawer) {
+      if (open && !wasOpenRef.current) cancelRef.current?.focus();
+      else if (!open && wasOpenRef.current) triggerRef.current?.focus();
+    }
+
+    wasOpenRef.current = open;
+  }, [inDrawer, open]);
+
   return (
     <Section title="Turn off" caption="The bot stops answering here. The main timeline stays.">
-      <Button size="sm" variant="secondary" className="text-red" onClick={onTurnOff}>
-        Turn off {channelInfo[channel].name}
-      </Button>
+      {open && inDrawer ? (
+        <Panel className="space-y-3 px-4 py-3.5">
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium text-foreground">{title}</h3>
+            <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+          </div>
+          {error ? <Failure title="Could not complete this action" error={error} /> : null}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              ref={cancelRef}
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={pending}
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="dex-destructive-solid max-sm:min-h-11 pointer-coarse:min-h-11"
+              disabled={pending}
+              onClick={onConfirm}
+            >
+              {pending ? "Please wait…" : confirmLabel}
+            </Button>
+          </div>
+        </Panel>
+      ) : (
+        <Button
+          ref={triggerRef}
+          size="sm"
+          variant="secondary"
+          className="text-red max-sm:min-h-11 pointer-coarse:min-h-11"
+          onClick={onOpen}
+        >
+          Turn off {channelInfo[channel].name}
+        </Button>
+      )}
+      {open && !inDrawer ? (
+        <Confirm
+          title={title}
+          description={description}
+          confirmLabel={confirmLabel}
+          onCancel={onCancel}
+          onConfirm={onConfirm}
+          pending={pending}
+          error={error}
+        />
+      ) : null}
     </Section>
   );
 }

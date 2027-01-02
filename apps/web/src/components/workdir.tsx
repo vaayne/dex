@@ -1,10 +1,16 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { Workdir } from "../api/generated/types.gen";
-import { getSettingsOptions, listBotRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
+import type { Runner, Workdir } from "../api/generated/types.gen";
+import {
+  getSettingsOptions,
+  listBotRunnersOptions,
+  listRunnersOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { errorText } from "../lib/queries";
+import { sampleInterval } from "../lib/runner-resources";
+import { useForeground } from "../lib/use-foreground";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Select } from "./form";
@@ -12,7 +18,7 @@ import { DirectoryBrowser } from "./session-workdir";
 import { Button } from "./ui/button";
 import { PopoverTitle } from "./ui/popover";
 
-type RunnerChoice = { id: string; name: string; status?: string };
+export type RunnerChoice = { id: string; name: string; kind?: string; default?: boolean; status?: string };
 
 export function runnerName(id: string, list: RunnerChoice[]): string {
   if (!id || id === "local") return "Local";
@@ -20,53 +26,112 @@ export function runnerName(id: string, list: RunnerChoice[]): string {
   return list.find((env) => env.id === id)?.name ?? id;
 }
 
-type WorkdirFormProps = {
-  botId: string;
+export function projectRunnerChoices(runners: Runner[] | undefined): RunnerChoice[] {
+  const registered = (runners ?? [])
+    .filter((env) => env.kind === "ssh" || env.kind === "runner")
+    .map((env) => ({
+      id: env.id,
+      name: env.name,
+      kind: env.kind,
+      default: false,
+      status: env.kind === "runner" ? (env.runner?.online ? "available" : "offline") : "available",
+    }));
+
+  return [{ id: "local", name: "Local", kind: "local", default: true, status: "available" }, ...registered];
+}
+
+export function useProjectRunners(enabled = true) {
+  const foreground = useForeground();
+
+  return useQuery({
+    ...listRunnersOptions(),
+    enabled: enabled && foreground,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) =>
+      state.data?.runners.some((env) => env.kind === "runner") ? sampleInterval : false,
+  });
+}
+
+type WorkdirBaseProps = {
   workdir: Workdir;
-  mode: "session" | "automation";
-  projectWorkdir?: Workdir;
-  locked?: boolean;
-  providerId: string;
   mutationKey?: readonly unknown[];
   onSave: (next: Workdir) => Promise<void>;
   onClose: () => void;
 };
 
-function useWorkdirForm({
-  botId,
-  workdir,
-  mode,
-  projectWorkdir,
-  locked,
-  providerId,
-  mutationKey,
-  onSave,
-  onClose,
-}: WorkdirFormProps) {
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
-  const list = runners.data?.runners ?? [];
+export type WorkdirFormProps =
+  | (WorkdirBaseProps & { mode: "project" })
+  | (WorkdirBaseProps & {
+      mode: "session" | "automation";
+      botId: string;
+      providerId: string;
+      projectWorkdir?: Workdir;
+      locked?: boolean;
+    });
+
+export function resolveWorkdirSubmit(
+  mode: WorkdirFormProps["mode"],
+  runnerId: string,
+  path: string,
+): Workdir {
+  return { runnerId, path: mode === "project" && !runnerId ? "" : path.trim() };
+}
+
+function useWorkdirForm(props: WorkdirFormProps) {
+  const { workdir, mode, mutationKey, onSave, onClose } = props;
+  const isProject = mode === "project";
+  const botId = isProject ? undefined : props.botId;
+  const projectWorkdir = isProject ? undefined : props.projectWorkdir;
+  const locked = isProject ? false : Boolean(props.locked);
+  const providerId = isProject ? undefined : props.providerId;
+
+  const botRunners = useQuery({
+    ...listBotRunnersOptions({ path: { botId: botId ?? "" } }),
+    enabled: !isProject && Boolean(botId),
+  });
+
+  const projectRunners = useProjectRunners(isProject);
+  const runnersLoaded = isProject ? Boolean(projectRunners.data) : Boolean(botRunners.data);
+  const runnersError = isProject ? projectRunners.error : botRunners.error;
+  const refetchRunners = isProject ? () => void projectRunners.refetch() : () => void botRunners.refetch();
+
+  const list: RunnerChoice[] = isProject
+    ? projectRunnerChoices(projectRunners.data?.runners)
+    : (botRunners.data?.runners ?? []);
+
   const { notify } = useApp();
-  const settings = useQuery(getSettingsOptions());
-  const cli = settings.data?.providers.find((p) => p.id === providerId && p.api === "oar");
+  const settings = useQuery({ ...getSettingsOptions(), enabled: Boolean(providerId) });
+
+  const cli = providerId
+    ? settings.data?.providers.find((p) => p.id === providerId && p.api === "oar")
+    : undefined;
+
   const cliRunnerId = cli ? cli.runnerId || "local" : undefined;
   const [choice, setChoice] = useState(workdir.runnerId);
   const [paths, setPaths] = useState(() => new Map([[workdir.runnerId, workdir.path]]));
   const runnerId = locked ? workdir.runnerId : choice;
-  const path = paths.get(runnerId) ?? (locked ? workdir.path : "");
+  const path = runnerId || !isProject ? (paths.get(runnerId) ?? (locked ? workdir.path : "")) : "";
   const own = projectWorkdir?.runnerId || "local";
-  const effective = runnerId || own;
-  const inherited = !runnerId ? (projectWorkdir?.path ?? "") : "";
+  const effective = isProject ? runnerId : runnerId || own;
+  const hasRunner = Boolean(effective);
+  const inherited = !isProject && !runnerId ? (projectWorkdir?.path ?? "") : "";
   const preview = path.trim() || inherited;
-  const target = list.find((env) => env.id === effective);
+  const target = hasRunner ? list.find((env) => env.id === effective) : undefined;
 
-  const choices = list.filter(
-    (env) => mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
-  );
+  const choices = isProject
+    ? list
+    : list.filter(
+        (env) => mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
+      );
 
-  const unavailable = !target || target.status !== "available";
+  const unavailable = hasRunner && (!target || target.status !== "available");
   const save = useMutation({ mutationKey, mutationFn: onSave, onSuccess: onClose });
   const busy = save.isPending;
-  const title = mode === "session" ? "Session location" : "Automation location";
+
+  const title =
+    mode === "project" ? "Project location" : mode === "session" ? "Session location" : "Automation location";
 
   const runnerField = (
     <div className="space-y-1.5">
@@ -85,12 +150,16 @@ function useWorkdirForm({
           id="workdir-runner"
           className="w-full max-sm:h-11 pointer-coarse:h-11"
           value={runnerId}
-          disabled={busy || !runners.data}
+          disabled={busy || !runnersLoaded}
           onChange={(event) => setChoice(event.target.value)}
         >
-          <option value="" disabled={list.find((env) => env.id === own)?.status !== "available"}>
-            Use default ({runnerName(own, list)})
-          </option>
+          {isProject ? (
+            <option value="">No default</option>
+          ) : (
+            <option value="" disabled={list.find((env) => env.id === own)?.status !== "available"}>
+              Use default ({runnerName(own, list)})
+            </option>
+          )}
           {runnerId && !choices.some((env) => env.id === runnerId) ? (
             <option value={runnerId} disabled>
               {target?.name ?? `Missing (${runnerId})`}
@@ -104,7 +173,9 @@ function useWorkdirForm({
           ))}
         </Select>
       )}
-      {runners.isError ? <Failure title="Could not load Runners" error={runners.error} /> : null}
+      {runnersError ? (
+        <Failure title="Could not load Runners" error={runnersError} retry={refetchRunners} />
+      ) : null}
     </div>
   );
 
@@ -112,7 +183,9 @@ function useWorkdirForm({
     <div className="space-y-1 rounded-lg bg-muted p-3 text-xs [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 select-text font-medium">
-          {runnerName(effective, list)} · {preview || "Bot workspace"}
+          {isProject && !hasRunner
+            ? "No default location"
+            : `${runnerName(effective, list)} · ${preview || "Bot workspace"}`}
         </p>
         {preview ? (
           <Button
@@ -134,8 +207,19 @@ function useWorkdirForm({
           </Button>
         ) : null}
       </div>
-      {unavailable && runners.data ? (
-        <p role="alert">Runner unavailable. Choose an available Runner.</p>
+      {isProject && !hasRunner ? (
+        <p className="text-muted-foreground">
+          New Tasks and sessions use Local · Bot workspace unless overridden.
+        </p>
+      ) : null}
+      {unavailable && runnersLoaded ? (
+        <p role="alert">
+          {isProject
+            ? target?.status === "offline"
+              ? "Runner is offline. Choose an available Runner or clear the default location."
+              : "Runner unavailable. Choose an available Runner or clear the default location."
+            : "Runner unavailable. Choose an available Runner."}
+        </p>
       ) : null}
       {cliRunnerId ? (
         <p className="text-muted-foreground">
@@ -153,9 +237,10 @@ function useWorkdirForm({
         key={effective + ":" + runnerId}
         botId={botId}
         runnerId={effective}
-        value={path}
+        value={hasRunner ? path : ""}
         inherited={inherited}
-        disabled={busy || unavailable}
+        placeholder={isProject && !hasRunner ? "Select a Runner to set a directory" : undefined}
+        disabled={busy || !runnersLoaded || unavailable || !hasRunner}
         onChange={(next) => setPaths(new Map(paths).set(runnerId, next))}
       />
       {save.isError ? (
@@ -173,8 +258,8 @@ function useWorkdirForm({
       </Button>
       <Button
         type="button"
-        disabled={busy || unavailable}
-        onClick={() => save.mutate({ runnerId, path: path.trim() })}
+        disabled={busy || !runnersLoaded || unavailable}
+        onClick={() => save.mutate(resolveWorkdirSubmit(mode, runnerId, path))}
       >
         {busy ? "Saving…" : "Apply"}
       </Button>
