@@ -7,9 +7,10 @@ import {
   botAvatarUploadUrl,
   defaultBotBloubAvatar,
   parseBloubAvatar,
+  ProjectIcon,
   resolveBloubAvatar,
 } from "./bot-avatar";
-import { BotAvatarSettings } from "./bot-avatar-settings";
+import { BloubIdentityPicker, BotAvatarSettings } from "./bot-avatar-settings";
 
 describe("Bloub avatar resolution", () => {
   test("uses the default plush avatar for default bot and hashes other bots deterministically", () => {
@@ -138,5 +139,83 @@ describe("BotAvatar rendering", () => {
     expect(expandedHtml).toContain("Plush Flower");
     expect(expandedHtml).not.toContain("Plush characters");
     expect(expandedHtml).toContain("Plush color Purple");
+  });
+
+  test("renders ProjectIcon for Bloub, legacy emoji/text, and empty default folder", () => {
+    const bloubHtml = renderToStaticMarkup(
+      <ProjectIcon project={{ id: "p-1", name: "Aurora", icon: "bloub:flat:cloud:blue" }} size={20} />,
+    );
+
+    expect(bloubHtml).toContain('data-avatar-spec="bloub:flat:cloud:blue"');
+    expect(bloubHtml).toContain("<canvas");
+
+    const legacyHtml = renderToStaticMarkup(
+      <ProjectIcon project={{ id: "p-2", name: "Legacy", icon: "🚀" }} size={20} />,
+    );
+
+    expect(legacyHtml).toContain('data-project-icon="legacy"');
+    expect(legacyHtml).toContain("🚀");
+
+    const emptyHtml = renderToStaticMarkup(
+      <ProjectIcon project={{ id: "p-3", name: "Default", icon: "" }} size={20} />,
+    );
+
+    expect(emptyHtml).toContain('data-project-icon="default"');
+    expect(emptyHtml).toContain("<svg");
+  });
+
+  test("BloubIdentityPicker hides upload and avoids fake selected swatches for legacy/empty Project icons", () => {
+    const legacyHtml = renderToStaticMarkup(
+      <BloubIdentityPicker
+        entityId="p-1"
+        entityName="Aurora"
+        value="🚀"
+        label="Icon"
+        changeLabel="Change icon"
+        editLabel="Edit icon"
+        summary="Custom icon · 🚀"
+        description="Choose a Plush or Flat icon."
+        clearLabel="Clear"
+        busy={false}
+        errorTitle="Could not save icon"
+        defaultExpanded
+        onSelect={() => {}}
+        renderPreview={({ previewValue }) => (
+          <ProjectIcon project={{ id: "p-1", name: "Aurora", icon: previewValue }} size={68} />
+        )}
+      />,
+    );
+
+    expect(legacyHtml).not.toContain("Upload");
+    expect(legacyHtml).toContain('data-project-icon="legacy"');
+    expect(legacyHtml).toContain("Clear");
+    const legacyOptions = legacyHtml.slice(legacyHtml.indexOf('aria-label="Plush icon options"'));
+    expect(legacyOptions).not.toContain('aria-pressed="true"');
+
+    const emptyHtml = renderToStaticMarkup(
+      <BloubIdentityPicker
+        entityId="p-2"
+        entityName="Boreal"
+        value=""
+        label="Icon"
+        changeLabel="Change icon"
+        editLabel="Edit icon"
+        summary="Default folder"
+        description="Choose a Plush or Flat icon."
+        clearLabel="Clear"
+        busy={false}
+        errorTitle="Could not save icon"
+        defaultExpanded
+        onSelect={() => {}}
+        renderPreview={({ previewValue }) => (
+          <ProjectIcon project={{ id: "p-2", name: "Boreal", icon: previewValue }} size={68} />
+        )}
+      />,
+    );
+
+    expect(emptyHtml).not.toContain(">Clear<");
+    expect(emptyHtml).toContain('data-project-icon="default"');
+    const emptyOptions = emptyHtml.slice(emptyHtml.indexOf('aria-label="Plush icon options"'));
+    expect(emptyOptions).not.toContain('aria-pressed="true"');
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Folder, Plus, Settings } from "lucide-react";
+import { Plus, Settings } from "lucide-react";
 import {
   createProjectMutation,
   listProjectsOptions,
@@ -17,6 +17,7 @@ import { AdaptiveOverlay } from "./dialog";
 import { Input, Select } from "./form";
 import { Button } from "./ui/button";
 import { Failure } from "./feedback";
+import { ProjectIcon } from "./bot-avatar";
 
 export function projectRequestId() {
   const stamp = Date.now().toString(16).padStart(12, "0");
@@ -104,13 +105,7 @@ export function ProjectNav({
             }
           >
             <span className={sidebarRowLead}>
-              {p.icon ? (
-                <span aria-hidden className="truncate">
-                  {p.icon}
-                </span>
-              ) : (
-                <Folder className="size-4" aria-hidden />
-              )}
+              <ProjectIcon project={p} size={phone ? 24 : 20} className={phone ? "size-6" : "size-5"} />
             </span>
             <span className="min-w-0 flex-1 truncate" title={p.name}>
               {p.name}

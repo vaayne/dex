@@ -856,7 +856,7 @@ sets the order of the shell and workspace changes.
   list-to-detail navigation with a Back control on phones. Keep standard
   Dex controls for Artifact search, Bot and type filters, and Version selection.
   Primary phone actions use 44px touch targets. Open Artifacts
-  from Workspace or Project settings. Project entries set the project filter.
+  from Workspace navigation or Project Main. Project entries set the project filter.
   Keep the preview stage clean: use the information popover to
   explain script execution and the platform's isolation limits. Keep Source
   available without running scripts. See

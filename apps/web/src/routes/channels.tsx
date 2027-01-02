@@ -86,10 +86,20 @@ export function BotChannelsSection() {
   );
 }
 
-export function ChannelAccountPage({ id }: { id: string }) {
+export function ChannelAccountEditor({
+  id,
+  projectId,
+  onClose,
+}: {
+  id: string;
+  projectId?: string;
+  onClose?: () => void;
+}) {
   const saved = useQuery({
     ...getChannelSettingsOptions({ path: { channelId: id } }),
     refetchInterval: 3000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const target = useChannelSwitch();
@@ -99,9 +109,25 @@ export function ChannelAccountPage({ id }: { id: string }) {
 
   if (!saved.data) return <Loading />;
   const { binding, telegram, wechat, feishu } = saved.data;
+  const isProject = Boolean(projectId);
+
+  const ownedByProject = !projectId || (binding.target.type === "project" && binding.target.id === projectId);
+
+  if (!ownedByProject) {
+    return (
+      <div className="space-y-4">
+        <Note>This channel is no longer connected to this Project.</Note>
+        {onClose ? (
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Close
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
-    <FramedPage title={channelInfo[binding.platform].name + " · " + (binding.accountId || id)}>
+    <>
       <Section
         title="Destination"
         caption="Switching keeps the pairing and cancels pending deliveries, unused codes and unfinished setup."
@@ -113,10 +139,12 @@ export function ChannelAccountPage({ id }: { id: string }) {
           </div>
         </Panel>
       </Section>
-      <ChannelAccount value={{ id, botId: binding.target.type === "bot" ? binding.target.id : "" }}>
+      <ChannelAccount
+        value={{ id, botId: !isProject && binding.target.type === "bot" ? binding.target.id : "" }}
+      >
         <fieldset key={id + ":" + binding.version} className="min-w-0" disabled={target.isPending}>
           {telegram ? (
-            <Telegram settings={telegram} />
+            <Telegram settings={telegram} showManager={!isProject} />
           ) : wechat ? (
             <WechatChannel settings={wechat} />
           ) : (
@@ -124,11 +152,30 @@ export function ChannelAccountPage({ id }: { id: string }) {
           )}
         </fieldset>
       </ChannelAccount>
+    </>
+  );
+}
+
+export function ChannelAccountPage({ id }: { id: string }) {
+  const saved = useQuery({
+    ...getChannelSettingsOptions({ path: { channelId: id } }),
+    refetchInterval: 3000,
+  });
+
+  if (saved.isError && !saved.data)
+    return <Failure title="Could not load channel" error={saved.error} retry={() => void saved.refetch()} />;
+
+  if (!saved.data) return <Loading />;
+  const { binding } = saved.data;
+
+  return (
+    <FramedPage title={channelInfo[binding.platform].name + " · " + (binding.accountId || id)}>
+      <ChannelAccountEditor id={id} />
     </FramedPage>
   );
 }
 
-function Telegram({ settings }: { settings: Settings }) {
+function Telegram({ settings, showManager = true }: { settings: Settings; showManager?: boolean }) {
   const channelId = useChannelId();
   const { notify } = useApp();
   const telegram = settings;
@@ -266,7 +313,7 @@ function Telegram({ settings }: { settings: Settings }) {
           <Notifications channel="telegram" />
         </>
       ) : null}
-      <TelegramManagerSettings telegram={telegram} />
+      {showManager ? <TelegramManagerSettings telegram={telegram} /> : null}
       <HowToUse channel="telegram">
         <li>Send text, images or files in a private chat with the bot.</li>
         <li>Dex ignores Telegram messages outside private chats.</li>
