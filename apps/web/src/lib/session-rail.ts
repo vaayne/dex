@@ -324,7 +324,7 @@ function buildBranchTree(
     else bySessionId.set(node.row.session.id, [node]);
   }
 
-  // Keep parent lookup O(1) while preventing cycles when cross-Bot IDs collide.
+  // Guard against cycles when cross-Bot Session IDs collide (O(depth) walk per node).
   const hasAncestor = (candidate: MutableNode, target: MutableNode) => {
     let cursor: MutableNode | null = candidate;
 

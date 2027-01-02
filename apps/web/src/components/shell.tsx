@@ -478,10 +478,6 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const receiveSessionDraft = useEffectEvent(
     (payload: { botId: string; sessionId: number; draft: string }) => {
       putSessionDraft(payload.botId, payload.sessionId, payload.draft);
-      void router.navigate({
-        to: "/b/$botId/s/$sessionId",
-        params: { botId: payload.botId, sessionId: String(payload.sessionId) },
-      });
     },
   );
 

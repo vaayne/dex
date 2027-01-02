@@ -123,10 +123,13 @@ O(K) per branch via `session.parentId`. Each level expands/collapses
 independently, visual indentation caps at depth 3 (with `↳` markers beyond),
 search keeps matching ancestors expanded, and collapsed rows surface descendant
 counts plus unread/needs/running indicators. Both the right Board rail and the
-full `/board` page apply Option 1 owner filtering (`ownerBotId` for Bots,
-`projectId` for Projects via `<optgroup label="Projects">` inside the shared
-`Filter Board by Bot` dropdown) without changing persistent ownership, ACLs,
-acceptance, or notifications. The workspace brand header acts as the single
+full `/board` page apply Option 1 owner filtering (`ownerBotId` for Bots and
+`projectId` for Projects): the right Board rail combines both inside the shared
+`Filter Board by Bot` dropdown (`<optgroup label="Projects">`), while the full
+`/board` page keeps separate Project and Bot Owner dropdowns (matching
+task-linked questions, results, and `taskAttention` by `taskKey` rather than
+executor `botId`). Neither changes persistent ownership, ACLs, acceptance, or
+notifications. The workspace brand header acts as the single
 workspace switcher when `useHostFeatures().switchWorkspace` is enabled, and
 both desktop sidebar and mobile drawer share the same stacked Quota + Settings
 footer.

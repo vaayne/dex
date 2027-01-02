@@ -154,7 +154,15 @@ export function BoardPage({
       })
     : botTasks;
 
-  const rawItems = attentionItems(project ? undefined : summary.data, project ? undefined : held.data, bot);
+  const taskScope =
+    bot || project
+      ? {
+          keys: new Set(tasks.isSuccess ? botTasks.map((item) => item.key) : []),
+          projectFiltered: Boolean(project),
+        }
+      : undefined;
+
+  const rawItems = attentionItems(summary.data, held.data, bot, taskScope);
 
   const items = term
     ? {
@@ -226,7 +234,7 @@ export function BoardPage({
     requestAnimationFrame(() => {
       const section = boardContent.current?.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
 
-      if (isMobile) section?.focus({ preventScroll: true });
+      section?.focus({ preventScroll: true });
       section?.scrollIntoView({ behavior: isMobile ? "auto" : "smooth" });
     });
   };
@@ -725,7 +733,7 @@ function BoardSection({
   return (
     <section
       aria-label={title}
-      tabIndex={isMobile ? -1 : undefined}
+      tabIndex={-1}
       className={cn("dex-section flex min-w-0 flex-col", !isMobile && "gap-2")}
     >
       <h2 className="dex-section-label font-display text-lg font-dex-display tracking-[-0.015em] text-foreground">

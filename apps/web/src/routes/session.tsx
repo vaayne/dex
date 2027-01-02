@@ -6,7 +6,6 @@ import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -69,7 +68,12 @@ import {
   takeSessionDraft,
   takeMainSessionDraft,
 } from "../lib/session-draft";
-import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
+import {
+  ArtifactPreviewVisibility,
+  playHaptic,
+  QuickAskHandoffContext,
+  type QuickAskHandoff,
+} from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
 import { hasOpenOverlay, isPlainKey } from "../lib/keyboard";
 import { usePinnedScroll } from "../lib/use-pinned-scroll";
@@ -93,15 +97,7 @@ import { ScrollFadeOverlay, useScrollFade } from "../components/scroll-fade";
 import { Button } from "../components/ui/button";
 import { cn, newId } from "../lib/utils";
 
-export type QuickAskHandoff = {
-  openBot: (botId: string) => void;
-  openSession: (botId: string, sessionId: number, draft?: string) => void;
-  openTask: (taskKey: string) => void;
-  openArtifact: (artifactId: string, version?: number) => void;
-  openBoard: () => void;
-};
-
-export const QuickAskHandoffContext = createContext<QuickAskHandoff | null>(null);
+export { QuickAskHandoffContext, type QuickAskHandoff };
 
 const welcomeLinkClass =
   "flex h-full flex-col gap-1 px-4 py-3 text-sm text-foreground focus-visible:-outline-offset-2 focus-visible:ring-2 focus-visible:ring-ring";

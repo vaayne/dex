@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext, useBotSettings } from "../lib/bot-scope";
 import { useChangeStream } from "../lib/change-stream";
 import { hasOpenOverlay, isPlainKey } from "../lib/keyboard";
-import { isNativeThinShell, listenToThinShell, postNativeHost, useQuickAskVisible } from "../lib/native-host";
-import { MainTimeline, QuickAskHandoffContext, type QuickAskHandoff } from "./session";
+import {
+  isNativeThinShell,
+  listenToThinShell,
+  postNativeHost,
+  QuickAskHandoffContext,
+  type QuickAskHandoff,
+  useQuickAskVisible,
+} from "../lib/native-host";
+import { MainTimeline } from "./session";
 import { useSystemTheme } from "../components/theme";
 import { Failure, Loading } from "../components/feedback";
 import { Button } from "../components/ui/button";
@@ -30,6 +37,96 @@ function QuickAskBody({ botId, visible }: { botId: string; visible: boolean }) {
     );
 
   return <MainTimeline settings={settings.data} visible={visible} mode="quick-ask" />;
+}
+
+function handoffInternalHref(rawHref: string, handoff: QuickAskHandoff, activeBotId: string): boolean {
+  let url: URL;
+
+  try {
+    url = new URL(rawHref, window.location.href);
+  } catch {
+    return false;
+  }
+
+  // Compare protocol/host because WebKit reports origin === "null" on dex-local://workspace.
+  if (url.protocol !== window.location.protocol || url.host !== window.location.host) return false;
+
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/mcp/")) return false;
+
+  const taskMatch = url.pathname.match(/^\/board\/(T-[1-9]\d*)$/);
+
+  if (taskMatch) {
+    handoff.openTask(taskMatch[1]!);
+
+    return true;
+  }
+
+  const sessionMatch = url.pathname.match(/^\/b\/([\w-]+)\/s\/([1-9]\d*)$/);
+
+  if (sessionMatch) {
+    handoff.openSession(sessionMatch[1]!, Number(sessionMatch[2]));
+
+    return true;
+  }
+
+  const botSettingsMatch = url.pathname.match(/^\/b\/([\w-]+)\/bot$/);
+
+  if (botSettingsMatch) {
+    handoff.openBotSettings(botSettingsMatch[1]!, url.hash === "#channels" ? "channels" : undefined);
+
+    return true;
+  }
+
+  const botMatch = url.pathname.match(/^\/b\/([\w-]+)$/);
+
+  if (botMatch) {
+    handoff.openBot(botMatch[1]!);
+
+    return true;
+  }
+
+  if (url.pathname === "/sessions") {
+    const requestedBot = url.searchParams.get("bot");
+
+    handoff.openSessions(requestedBot && /^[\w-]+$/.test(requestedBot) ? requestedBot : activeBotId);
+
+    return true;
+  }
+
+  if (url.pathname === "/settings/providers") {
+    handoff.openProviders();
+
+    return true;
+  }
+
+  if (url.pathname === "/settings/runners") {
+    handoff.openRunners();
+
+    return true;
+  }
+
+  if (url.pathname === "/artifacts") {
+    const artifactId = url.searchParams.get("artifact");
+    const versionRaw = url.searchParams.get("version");
+    const version = versionRaw && /^[1-9]\d*$/.test(versionRaw) ? Number(versionRaw) : undefined;
+
+    if (artifactId) {
+      handoff.openArtifact(artifactId, version);
+
+      return true;
+    }
+  }
+
+  if (url.pathname === "/board") {
+    handoff.openBoard();
+
+    return true;
+  }
+
+  // Fallback keeps any other workspace link out of the floating panel.
+  handoff.openBot(activeBotId);
+
+  return true;
 }
 
 /**
@@ -59,6 +156,12 @@ export function QuickAskPage() {
     ? selectedBot
     : (availableBots[0]?.id ?? "default");
 
+  const activeBotRef = useRef(activeBotId);
+
+  useEffect(() => {
+    activeBotRef.current = activeBotId;
+  }, [activeBotId]);
+
   const handoff = useMemo<QuickAskHandoff>(
     () => ({
       openBot: (botId) => postNativeHost({ op: "openMain", kind: "bot", botId }),
@@ -68,6 +171,11 @@ export function QuickAskPage() {
       openArtifact: (artifactId, version) =>
         postNativeHost({ op: "openMain", kind: "artifact", artifactId, version }),
       openBoard: () => postNativeHost({ op: "openMain", kind: "board" }),
+      openProviders: () => postNativeHost({ op: "openMain", kind: "providers" }),
+      openRunners: () => postNativeHost({ op: "openMain", kind: "runners" }),
+      openBotSettings: (botId, section) =>
+        postNativeHost({ op: "openMain", kind: "bot-settings", botId, section }),
+      openSessions: (botId) => postNativeHost({ op: "openMain", kind: "sessions", botId }),
     }),
     [],
   );
@@ -77,31 +185,7 @@ export function QuickAskPage() {
 
     return listenToThinShell(
       (href) => {
-        const taskMatch = href.match(/^\/board\/(T-[1-9]\d*)$/);
-
-        if (taskMatch) {
-          handoff.openTask(taskMatch[1]!);
-
-          return;
-        }
-
-        const sessionMatch = href.match(/^\/b\/([\w-]+)\/s\/([1-9]\d*)$/);
-
-        if (sessionMatch) {
-          handoff.openSession(sessionMatch[1]!, Number(sessionMatch[2]));
-
-          return;
-        }
-
-        const botMatch = href.match(/^\/b\/([\w-]+)$/);
-
-        if (botMatch) {
-          handoff.openBot(botMatch[1]!);
-
-          return;
-        }
-
-        handoff.openBoard();
+        if (!handoffInternalHref(href, handoff, activeBotRef.current)) handoff.openBoard();
       },
       { surface: "quick-ask" },
     );
@@ -120,8 +204,8 @@ export function QuickAskPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Intercept same-origin anchor clicks inside transcript markdown so the panel
-  // never navigates into FullShell.
+  // Intercept same-origin anchor clicks inside Quick Ask before Router handlers run
+  // so the floating panel never navigates into FullShell.
   useEffect(() => {
     function onClick(event: MouseEvent) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -134,55 +218,15 @@ export function QuickAskPage() {
 
       const raw = anchor.getAttribute("href");
 
-      if (!raw || !raw.startsWith("/")) return;
+      if (!raw || raw.startsWith("//")) return;
 
-      const url = new URL(raw, window.location.origin);
+      const sameOriginPrefix = `${window.location.protocol}//${window.location.host}`;
 
-      if (url.origin !== window.location.origin) return;
+      if (!raw.startsWith("/") && !raw.startsWith(sameOriginPrefix)) return;
 
-      const taskMatch = url.pathname.match(/^\/board\/(T-[1-9]\d*)$/);
-
-      if (taskMatch) {
+      if (handoffInternalHref(raw, handoff, activeBotRef.current)) {
         event.preventDefault();
-        handoff.openTask(taskMatch[1]!);
-
-        return;
-      }
-
-      const sessionMatch = url.pathname.match(/^\/b\/([\w-]+)\/s\/([1-9]\d*)$/);
-
-      if (sessionMatch) {
-        event.preventDefault();
-        handoff.openSession(sessionMatch[1]!, Number(sessionMatch[2]));
-
-        return;
-      }
-
-      const botMatch = url.pathname.match(/^\/b\/([\w-]+)$/);
-
-      if (botMatch) {
-        event.preventDefault();
-        handoff.openBot(botMatch[1]!);
-
-        return;
-      }
-
-      if (url.pathname === "/artifacts") {
-        const artifactId = url.searchParams.get("artifact");
-        const versionRaw = url.searchParams.get("version");
-        const version = versionRaw && /^[1-9]\d*$/.test(versionRaw) ? Number(versionRaw) : undefined;
-
-        if (artifactId) {
-          event.preventDefault();
-          handoff.openArtifact(artifactId, version);
-        }
-
-        return;
-      }
-
-      if (url.pathname === "/board") {
-        event.preventDefault();
-        handoff.openBoard();
+        event.stopPropagation();
       }
     }
 

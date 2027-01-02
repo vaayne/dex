@@ -145,6 +145,27 @@ export function SessionRail({
 
   const controlsError = summary.error ?? held.error;
   const term = filter.query.trim().toLowerCase();
+
+  const [searchExpandState, setSearchExpandState] = useState<{
+    term: string;
+    keys: Record<string, boolean>;
+  }>({ term: "", keys: {} });
+
+  const toggleBranch = (key: string, currentExpanded: boolean) => {
+    if (term) {
+      setSearchExpandState((prev) => {
+        const keys = prev.term === term ? { ...prev.keys } : {};
+        keys[key] = !currentExpanded;
+
+        return { term, keys };
+      });
+
+      return;
+    }
+
+    setFilter({ ...filter, expanded: { ...filter.expanded, [key]: !currentExpanded } });
+  };
+
   const setup = filter.unreadOnly ? [] : items.setup.filter((item) => item.name.toLowerCase().includes(term));
   const heldEvents = filter.unreadOnly || term ? undefined : items.held;
   const extraNeeds = setup.length + (heldEvents?.total ?? 0);
@@ -239,6 +260,11 @@ export function SessionRail({
     } = row;
 
     const bot = projectBot(owner, projects.data?.projects, task?.projectId ?? session?.projectId);
+
+    const ownerRecord =
+      (task?.ownerBotId ? bots.find((candidate) => candidate.id === task.ownerBotId) : undefined) ?? owner;
+
+    const ownerBot = projectBot(ownerRecord, projects.data?.projects, task?.projectId ?? session?.projectId);
     const isTaskRoot = Boolean(task);
 
     const executorDiffers = isChild
@@ -275,7 +301,7 @@ export function SessionRail({
 
     const description = [
       title,
-      bot.name,
+      isTaskRoot ? ownerBot.name : bot.name,
       taskKey,
       label,
       signal ? "Unread" : undefined,
@@ -336,11 +362,9 @@ export function SessionRail({
           {showSubtitle ? (
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="min-w-0 truncate">
-                {childMeta ?? bot.name}
+                {childMeta ?? (isTaskRoot ? ownerBot.name : bot.name)}
                 {isTaskRoot && taskKey ? ` · ${taskKey}` : ""}
-                {!isChild && task?.ownerBotId && task.ownerBotId !== owner.id
-                  ? ` · run by ${owner.name}`
-                  : ""}
+                {!isChild && task?.ownerBotId && task.ownerBotId !== owner.id ? ` · run by ${bot.name}` : ""}
                 {results.length > 1 ? ` · ${results.length} results` : ""}
               </span>
               {label && badgeStatus ? (
@@ -395,7 +419,7 @@ export function SessionRail({
             aria-expanded={expanded}
             aria-label={description}
             title={description}
-            onClick={() => setFilter({ ...filter, expanded: { ...filter.expanded, [key]: !expanded } })}
+            onClick={() => toggleBranch(key, expanded)}
             className={rowClassName}
           >
             {rowBody}
@@ -452,7 +476,7 @@ export function SessionRail({
             size="sm"
             aria-label={`${title}, ${descendantCount} child sessions`}
             aria-expanded={expanded}
-            onClick={() => setFilter({ ...filter, expanded: { ...filter.expanded, [key]: !expanded } })}
+            onClick={() => toggleBranch(key, expanded)}
             className="mr-1 h-6 shrink-0 gap-0.5 rounded-dex-row px-1.5 text-xs tabular-nums text-muted-foreground hover:text-foreground"
           >
             <GitBranch className="size-3.5" />
@@ -526,8 +550,13 @@ export function SessionRail({
   }
 
   function renderBranch(branch: WorkBranchView, depth: number, compact: boolean, rootOwnerBotId: string) {
-    const expanded =
-      filter.expanded[branch.root.key] ?? (Boolean(term) || branch.children.some((child) => child.hasNeeds));
+    // New search terms auto-expand matching branches even if previously collapsed,
+    // while manual collapse within the same search term still works.
+    const expanded = term
+      ? searchExpandState.term === term && searchExpandState.keys[branch.root.key] !== undefined
+        ? searchExpandState.keys[branch.root.key]
+        : true
+      : (filter.expanded[branch.root.key] ?? branch.children.some((child) => child.hasNeeds));
 
     const nextDepth = depth + 1;
 
@@ -537,8 +566,8 @@ export function SessionRail({
         {expanded && branch.children.length ? (
           <div
             className={cn(
-              "mt-0.5 space-y-0.5 border-l-2 pl-2",
-              nextDepth <= 3 ? "ml-3 border-border/70" : "ml-0 border-border/40",
+              "mt-0.5 space-y-0.5",
+              nextDepth <= 3 ? "ml-3 border-l-2 border-border/70 pl-2" : "ml-0 pl-0",
             )}
           >
             {branch.children.map((child) => renderBranch(child, nextDepth, true, rootOwnerBotId))}

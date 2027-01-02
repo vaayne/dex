@@ -21,23 +21,45 @@ export const heldEventsOptions = listHeldEventsOptions;
  * The server counts open questions, Tasks that need attention, Automation setup and unhandled
  * failures, and held events. Reading a result does not resolve a failure.
  */
+export type AttentionTaskScope = {
+  keys: ReadonlySet<string>;
+  projectFiltered: boolean;
+};
+
 export function attentionItems(
   attention: BoardAttention | undefined,
   heldEvents?: { events: HeldEvent[]; total: number },
   bot?: string,
+  taskScope?: AttentionTaskScope,
 ) {
-  const forBot = ({ botId }: { botId: string }) => !bot || botId === bot;
-  const sessions = (attention?.sessions ?? []).filter(forBot);
+  const matchSessionOrRun = (item: { botId: string; taskKey?: string }) => {
+    if (taskScope) {
+      if (item.taskKey) return taskScope.keys.has(item.taskKey);
+
+      return !taskScope.projectFiltered && (!bot || item.botId === bot);
+    }
+
+    return !bot || item.botId === bot;
+  };
+
+  const sessions = (attention?.sessions ?? []).filter(matchSessionOrRun);
 
   const questions = sessions.flatMap((session) =>
     session.question ? [{ session, question: session.question }] : [],
   );
 
-  const results = (attention?.results ?? []).filter(forBot);
-  const setup = (attention?.automations ?? []).filter((item) => item.setup && forBot(item));
-  const taskAttention = (attention?.taskAttention ?? []).filter((item) => !bot || item.assigneeBotId === bot);
-  // A held event has no Bot until the Owner attaches it.
-  const held = bot ? undefined : heldEvents;
+  const results = (attention?.results ?? []).filter(matchSessionOrRun);
+
+  const setup = (attention?.automations ?? []).filter(
+    (item) => item.setup && !taskScope?.projectFiltered && (!bot || item.botId === bot),
+  );
+
+  const taskAttention = (attention?.taskAttention ?? []).filter((item) =>
+    taskScope ? taskScope.keys.has(item.key) : !bot || item.assigneeBotId === bot,
+  );
+
+  // A held event has no Bot or Project until the Owner attaches it.
+  const held = bot || taskScope?.projectFiltered ? undefined : heldEvents;
 
   return {
     questions,
@@ -46,7 +68,7 @@ export function attentionItems(
     taskAttention,
     held,
     count:
-      (!bot ? attention?.attentionCount : undefined) ??
+      (!bot && !taskScope?.projectFiltered ? attention?.attentionCount : undefined) ??
       questions.length + setup.length + taskAttention.length + (held?.total ?? 0),
     working: sessions.some((session) => session.busy),
   };

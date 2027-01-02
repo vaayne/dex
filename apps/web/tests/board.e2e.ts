@@ -9,6 +9,7 @@ import type { TaskSummary } from "../src/api/generated/types.gen";
 import {
   createBot,
   createAutomation,
+  createProject,
   createTask,
   deleteArtifact,
   getBoardAttention,
@@ -933,6 +934,85 @@ test("shows structured Task sections with Sessions above Timeline and Task conte
     await expect(screen.getByTestId("session-rail")).toBeVisible();
     await expect(screen.getByRole("link", `Back to ${bot.name} Main`)).toBeVisible();
   } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
+});
+
+test("Board owner filter keeps executor questions visible under the Task owner on desktop and mobile", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: project } = await createProject({
+    client,
+    body: { name: `OwnerQ ${randomUUID().slice(0, 6)}` },
+    throwOnError: true,
+  });
+
+  const { data: executor } = await createBot({
+    client,
+    body: { name: `Executor ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: task } = await createTask({
+    client,
+    body: {
+      title: `Cross-bot owner question ${randomUUID().slice(0, 6)}`,
+      projectId: project.id,
+      assigneeBotId: executor.id,
+    },
+    throwOnError: true,
+  });
+
+  const { data: initialAttention } = await getBoardAttention({ client, throwOnError: true });
+
+  await browser.route("**/api/board/attention*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: {
+        ...initialAttention,
+        sessions: [
+          ...initialAttention.sessions,
+          {
+            botId: executor.id,
+            id: task.responsibleSessionId ?? 999999,
+            title: task.title,
+            main: false,
+            busy: false,
+            state: "attention",
+            taskKey: task.key,
+            question: { id: "q-owner-filter", text: "Confirm cross-bot question?", options: ["Yes"] },
+          },
+        ],
+      },
+    });
+  });
+
+  try {
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/board?bot=coordinator");
+    await expect(screen.getByText("Confirm cross-bot question?")).toBeVisible();
+
+    await app.open(`/board?bot=${executor.id}`);
+    await expect(screen.getByText("Confirm cross-bot question?")).toHaveCount(0);
+
+    await app.open(`/board?project=${project.id}`);
+    await expect(screen.getByText("Confirm cross-bot question?")).toBeVisible();
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/board?bot=coordinator");
+    await expect(screen.getByText("Confirm cross-bot question?")).toBeVisible();
+  } finally {
+    await browser.unroute("**/api/board/attention*");
     await updateTask({
       client,
       path: { taskKey: task.key },

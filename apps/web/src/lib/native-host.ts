@@ -38,6 +38,10 @@ type HostMessage =
   | { op: "openMain"; kind: "session"; botId: string; sessionId: number; draft?: string }
   | { op: "openMain"; kind: "task"; taskKey: string }
   | { op: "openMain"; kind: "artifact"; artifactId: string; version?: number }
+  | { op: "openMain"; kind: "providers" }
+  | { op: "openMain"; kind: "runners" }
+  | { op: "openMain"; kind: "bot-settings"; botId: string; section?: "channels" }
+  | { op: "openMain"; kind: "sessions"; botId: string }
   | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
   | { op: "checkAppUpdates" }
@@ -202,6 +206,20 @@ export function supportsNativeTailRemoteRecall(userAgent?: string): boolean {
 }
 
 export const ArtifactPreviewVisibility = createContext(true);
+
+export type QuickAskHandoff = {
+  openBot: (botId: string) => void;
+  openSession: (botId: string, sessionId: number, draft?: string) => void;
+  openTask: (taskKey: string) => void;
+  openArtifact: (artifactId: string, version?: number) => void;
+  openBoard: () => void;
+  openProviders: () => void;
+  openRunners: () => void;
+  openBotSettings: (botId: string, section?: "channels") => void;
+  openSessions: (botId: string) => void;
+};
+
+export const QuickAskHandoffContext = createContext<QuickAskHandoff | null>(null);
 
 const artifactVersionPath =
   "/api/artifacts/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/versions/([1-9]\\d*)";
@@ -649,7 +667,7 @@ const sessionDraftPayloadSchema = z.object({
 export function listenToThinShell(navigate: (href: string) => void, handlers: ThinShellHandlers = {}) {
   const events = new AbortController();
   const { signal } = events;
-  const open = nativeDetail(z.string().regex(/^\/(?!\/)[^\\#]+$/), navigate);
+  const open = nativeDetail(z.string().regex(/^\/(?!\/)(?:[^\\#]+|b\/[\w-]+\/bot#channels)$/), navigate);
 
   function receive(event: Event) {
     const draft = event instanceof CustomEvent && decodeNativeShare(event.detail);

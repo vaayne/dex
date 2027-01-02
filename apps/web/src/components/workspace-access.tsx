@@ -40,7 +40,54 @@ export function WorkspaceAccessCard({
   );
 }
 
-/** Shared access-token form used by both Web sign-in and the native local shell WebView. */
+/** Shared password field rendered by both Web sign-in and the native shell server form. */
+export function AccessTokenField({
+  token,
+  onTokenChange,
+  disabled = false,
+  error,
+  hint = "Run dex token on the host, or use DEX_TOKEN if configured.",
+  id,
+  inputTestId,
+  autoComplete = "current-password",
+  required = false,
+}: {
+  token: string;
+  onTokenChange: (value: string) => void;
+  disabled?: boolean;
+  error?: string;
+  hint?: string;
+  id?: string;
+  inputTestId?: string;
+  autoComplete?: string;
+  required?: boolean;
+}) {
+  return (
+    <Field label="Access token" hint={hint} error={error}>
+      {({ id: fieldId, describedBy, invalid }) => (
+        <Input
+          id={id ?? fieldId}
+          data-testid={inputTestId}
+          aria-label="Access token"
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+          className="h-10 max-lg:h-11 pointer-coarse:h-11 pointer-coarse:text-base"
+          type="password"
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={token}
+          disabled={disabled}
+          onChange={(event) => onTokenChange(event.target.value)}
+          required={required}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** Shared access-token form used by Web sign-in. */
 export function TokenSignInFields({
   token,
   onTokenChange,
@@ -48,7 +95,7 @@ export function TokenSignInFields({
   pending = false,
   error,
   submitLabel = "Sign in",
-  hint = "Run dex token on the host, or use DEX_TOKEN if configured.",
+  hint,
   inputTestId,
   autoComplete = "current-password",
 }: {
@@ -71,27 +118,16 @@ export function TokenSignInFields({
         if (!pending && token.trim() !== "") onSubmit();
       }}
     >
-      <Field label="Access token" hint={hint} error={error}>
-        {({ id, describedBy, invalid }) => (
-          <Input
-            id={id}
-            data-testid={inputTestId}
-            aria-label="Access token"
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            className="h-10 max-lg:h-11 pointer-coarse:h-11 pointer-coarse:text-base"
-            type="password"
-            autoComplete={autoComplete}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={token}
-            disabled={pending}
-            onChange={(event) => onTokenChange(event.target.value)}
-            required
-          />
-        )}
-      </Field>
+      <AccessTokenField
+        token={token}
+        onTokenChange={onTokenChange}
+        disabled={pending}
+        error={error}
+        hint={hint}
+        inputTestId={inputTestId}
+        autoComplete={autoComplete}
+        required
+      />
       <div className="flex items-center gap-2">
         <Button
           type="submit"
@@ -199,29 +235,14 @@ function ServerForm({
       </div>
 
       {needsToken ? (
-        <div className="space-y-1.5">
-          <label htmlFor={tokenId} className="text-xs font-medium text-foreground">
-            Access token
-          </label>
-          <Input
-            id={tokenId}
-            data-testid="server-token"
-            aria-label="Access token"
-            aria-describedby={`${tokenId}-hint`}
-            type="password"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            className="h-10 max-lg:h-11 pointer-coarse:h-11 pointer-coarse:text-base"
-            value={token}
-            disabled={state.busy}
-            onChange={(event) => setToken(event.target.value)}
-          />
-          <p id={`${tokenId}-hint`} className="text-xs text-muted-foreground">
-            Run dex token on the host, or use DEX_TOKEN if configured.
-          </p>
-        </div>
+        <AccessTokenField
+          id={tokenId}
+          inputTestId="server-token"
+          token={token}
+          onTokenChange={setToken}
+          disabled={state.busy}
+          autoComplete="off"
+        />
       ) : null}
 
       <div className={cn("flex flex-wrap items-center gap-2", compact && "pt-1")}>

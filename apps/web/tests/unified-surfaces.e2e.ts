@@ -230,6 +230,77 @@ test("unified Quick Ask route renders shared chat composer and hands off to main
   await expect(textbox).toHaveValue("Draft inside quick ask");
 });
 
+test("Quick Ask hands off internal welcome links without entering FullShell", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `QuickAskLinks ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const openMainSchema = z.object({
+    op: z.string(),
+    kind: z.string().optional(),
+    botId: z.string().optional(),
+    section: z.string().optional(),
+  });
+
+  await browser.addInitScript(() => {
+    const sent: unknown[] = [];
+
+    Object.defineProperty(navigator, "userAgent", {
+      value: `${navigator.userAgent} DexWorkspace/1 DexShell/2 DexPlatform/macOS`,
+      configurable: true,
+    });
+
+    Object.assign(window, {
+      // eslint-disable-next-line no-underscore-dangle
+      __dexHostToken: "e2e-qa-token",
+      dexHost: {
+        postMessage(_token: string, raw: string) {
+          sent.push(JSON.parse(raw));
+          sessionStorage.setItem("dexQuickAskSent", JSON.stringify(sent));
+        },
+      },
+    });
+  });
+
+  await browser.setViewport({ width: 520, height: 480 });
+  await app.open(`/quick-ask?bot=${bot.id}`);
+  await expect(screen.getByRole("link", /Model/)).toBeVisible();
+  await screen.getByRole("link", /Model/).click();
+  await screen.getByRole("link", /Channels/).click();
+  await screen.getByRole("link", /Sessions/).click();
+
+  expect(new URL(await browser.url()).pathname).toBe("/quick-ask");
+  await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
+
+  const raw = await browser.evaluate(() => sessionStorage.getItem("dexQuickAskSent") ?? "[]");
+  const parsed = z.array(openMainSchema).parse(JSON.parse(raw));
+  expect(
+    parsed.some((item) => item.op === "openMain" && item.kind === "bot-settings" && item.botId === bot.id),
+  ).toBe(true);
+  expect(
+    parsed.some(
+      (item) =>
+        item.op === "openMain" &&
+        item.kind === "bot-settings" &&
+        item.botId === bot.id &&
+        item.section === "channels",
+    ),
+  ).toBe(true);
+  expect(
+    parsed.some((item) => item.op === "openMain" && item.kind === "sessions" && item.botId === bot.id),
+  ).toBe(true);
+});
+
 test("Board rail NewTaskDialog locks Escape and Back while saving", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/b/default");
