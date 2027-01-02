@@ -22,9 +22,7 @@
     { "op": "quickLookArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
     { "op": "previewArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
     { "op": "saveArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
-    { "op": "saveArtifact", "botId": "default", "name": "report.pdf" },
-    { "op": "routeState", "path": "/board", "tabRoot": true, "overlays": 0, "providerErrors": 0 },
-    { "op": "toggleSidebar" }
+    { "op": "saveArtifact", "botId": "default", "name": "report.pdf" }
   ],
   "platform": [
     { "op": "tailRemote", "url": "https://desktop.example", "x": 1, "y": 2, "width": 640, "height": 480 },
@@ -43,8 +41,6 @@
       "bottom": 34,
       "left": 0,
       "keyboard": 0,
-      "shell": "iphone",
-      "navigation": "tabs",
       "touch": true,
       "dynamicType": 1,
       "revealArtifact": false,

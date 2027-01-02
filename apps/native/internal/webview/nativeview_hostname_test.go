@@ -5,13 +5,13 @@ import (
 	"testing"
 )
 
-func TestUserGetsWebNavigationOnlyOnMacInAppleWorkspace(t *testing.T) {
+func TestAppleWorkspaceUsesUnifiedThinShellWithoutNativeNav(t *testing.T) {
 	t.Parallel()
 	// Given the two Apple hosts, when Web reads the workspace agent,
-	// then both use the thin shell and only iOS requests native navigation.
+	// then both use DexShell/2 with no native navigation negotiation.
 	for _, platform := range []string{"darwin", "ios"} {
 		agent := appleWorkspaceAgent(platform)
-		if !strings.Contains(agent, " DexShell/2") || strings.Contains(agent, " DexNativeNav/1") != (platform == "ios") {
+		if !strings.Contains(agent, " DexShell/2") || strings.Contains(agent, " DexNativeNav/1") || strings.Contains(agent, " DexPhoneChats/1") {
 			t.Errorf("unexpected %s workspace agent: %s", platform, agent)
 		}
 	}

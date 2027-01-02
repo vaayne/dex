@@ -24,8 +24,6 @@ type hostCapabilitiesPayload struct {
 	Bottom                core.Points  `json:"bottom"`
 	Left                  core.Points  `json:"left"`
 	Keyboard              core.Points  `json:"keyboard"`
-	Shell                 string       `json:"shell"`
-	Navigation            string       `json:"navigation"`
 	Touch                 bool         `json:"touch"`
 	DynamicType           float32      `json:"dynamicType"`
 	RevealArtifact        bool         `json:"revealArtifact"`
@@ -33,46 +31,6 @@ type hostCapabilitiesPayload struct {
 	DirectDesktopExternal bool         `json:"directDesktopExternal"`
 	HTMLPreview           bool         `json:"htmlPreview"`
 	ArtifactViewer        bool         `json:"artifactViewer"`
-	NativeNav             bool         `json:"nativeNav,omitzero"`
-	SidebarOpen           *bool        `json:"sidebarOpen,omitzero"`
-}
-
-const defaultIOSTabBarHeight core.Points = 56
-
-func workspaceGeometryWithNav(cx *core.Scope, local, preview bool, navActive bool, mode nativeChromeMode, sidebarOpen, tabBarVisible bool, tabBarHeight core.Points) hostCapabilitiesPayload {
-	geometry := workspaceGeometry(cx, local, preview)
-	if !navActive {
-		return geometry
-	}
-	env := cx.Env()
-	insets := env.SafeArea()
-	geometry.NativeNav = true
-	switch mode {
-	case chromeNone:
-		return geometry
-	case chromeSidebar:
-		open := sidebarOpen
-		geometry.SidebarOpen = &open
-		if env.OS() == core.OSMacOS && open {
-			geometry.TrafficLightWidth = nil
-		}
-		if touchPlatform(cx) && open {
-			geometry.Left = 0
-		}
-	case chromeTabs:
-		if tabBarVisible {
-			if androidPlatform(cx) {
-				geometry.Bottom = 0
-			} else if env.OS() == core.OSIOS {
-				height := tabBarHeight
-				if height <= 0 {
-					height = insets.Bottom + defaultIOSTabBarHeight
-				}
-				geometry.Bottom = max(insets.Bottom, height)
-			}
-		}
-	}
-	return geometry
 }
 
 func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayload {
@@ -80,32 +38,11 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayl
 	insets := env.SafeArea()
 	macLocal := local && env.OS() == core.OSMacOS
 	android := androidPlatform(cx)
-	size := env.Window()
-	wide := size.Width <= 0 || size.Width >= 640
-	shell, navigation := "mac", "drawer"
-	if wide {
-		navigation = "split"
-	}
 	touch := touchPlatform(cx)
-	if touch {
-		phone, tablet := "iphone", "ipad"
-		if android {
-			phone, tablet = "androidPhone", "androidTablet"
-		}
-		shell = phone
-		if env.Idiom() == core.IdiomTablet {
-			shell = tablet
-		}
-		if wide {
-			navigation = "split"
-		} else {
-			navigation = "tabs"
-		}
-	}
 	geometry := hostCapabilitiesPayload{
 		Top: insets.Top, Right: insets.Right, Bottom: insets.Bottom, Left: insets.Left,
 		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touch,
-		Shell: shell, Navigation: navigation, RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
+		RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
 		DirectDesktopExternal: android, HTMLPreview: preview, ArtifactViewer: artifactViewerSupported(cx),
 	}
 	if env.OS() == core.OSMacOS {
@@ -172,7 +109,6 @@ func nativeAppInfoEqual(a, b nativeAppInfo) bool {
 }
 
 func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
-	s.phoneChats = core.NewSignal(cx, false)
 	ready := core.NewSignal(cx, false)
 	remote := s.client.local == nil
 	incompatible := core.NewSignal(cx, false)
@@ -194,8 +130,6 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		clearWarning()
 		ready.Set(false)
 		s.webCanGoBack.Set(false)
-		s.setNativeNavActive(false)
-		s.setWebOverlays(0)
 		sentAppInfo = false
 		lastAppInfo = nativeAppInfo{}
 		s.artifactViewer.close()
@@ -228,17 +162,7 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 	}
 	controller.OnAuthRequired = s.authExpired
 	publishGeometry := func() {
-		mode := s.chromeMode(cx)
-		controller.Send("dex-native-geometry", workspaceGeometryWithNav(
-			cx,
-			s.client.local != nil,
-			controller.HTMLPreview,
-			s.isNativeNavActive(),
-			mode,
-			s.isSidebarOpen(cx),
-			s.tabBarVisible(cx),
-			s.currentTabBarHeight(),
-		))
+		controller.Send("dex-native-geometry", workspaceGeometry(cx, s.client.local != nil, controller.HTMLPreview))
 	}
 	dispatch := func(msg hostMessage) {
 		switch msg.Op {
@@ -247,8 +171,6 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 				clearWarning()
 				wasReady := ready.GetUntracked()
 				ready.Set(true)
-				s.phoneChats.Set(msg.PhoneChats)
-				s.setNativeNavActive(msg.NativeNav)
 				h.setReady(true)
 				controller.Send("dex-native-oauth", true)
 				if wasReady {
@@ -256,14 +178,6 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 				}
 			} else if remote && !ready.GetUntracked() {
 				incompatible.Set(true)
-			}
-		case "routeState":
-			if ready.GetUntracked() {
-				s.applyRouteState(msg.Path, msg.TabRoot, msg.Overlays, msg.ProviderErrors, msg.BoardAttentionInWeb, msg.DirtyBots)
-			}
-		case "toggleSidebar":
-			if ready.GetUntracked() && s.isNativeNavActive() && s.toggleSidebar != nil {
-				s.toggleSidebar()
 			}
 		case "canGoBack":
 			if ready.GetUntracked() {
@@ -329,26 +243,9 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 		if h.pane != controller || !ready.GetUntracked() {
 			return
 		}
-		if command == "toggle-sidebar" && s.isNativeNavActive() && s.toggleSidebar != nil {
-			s.toggleSidebar()
-			return
-		}
 		if slices.Contains([]string{"settings", "new-session", "board", "search", "switcher", "toggle-sidebar", "toggle-session-rail", "new-bot", "quota"}, command) {
 			controller.Send("dex-native-command", command)
 		}
-	}
-	s.navigate = func(path string) {
-		if !validNavRoute(path) {
-			return
-		}
-		if s.chromeMode(cx) != chromeTabs {
-			s.recordPath(path)
-		}
-		if h.pane == controller && ready.GetUntracked() {
-			controller.Send("dex-native-navigate", path)
-			return
-		}
-		h.openRoute(path)
 	}
 	s.sendBack = func() {
 		if h.pane == controller && ready.GetUntracked() {
@@ -361,11 +258,6 @@ func (s *workspaceShell) thinWebView(cx *core.Scope) core.Node {
 	h.send = controller.Send
 	cx.Effect(func() {
 		if ready.Get() {
-			// Subscribe reactively to native-nav layout signals so Web stays in sync.
-			_ = s.isNativeNavActiveTracked()
-			_ = s.isSidebarOpenTracked(cx)
-			_ = s.tabBarVisibleTracked(cx)
-			_ = s.currentTabBarHeightTracked()
 			publishGeometry()
 		}
 	})

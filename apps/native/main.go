@@ -727,7 +727,6 @@ func root(cx *core.Scope) core.Node {
 									phase.Set(offline)
 								},
 							}
-							s.initNavSignals(view, target)
 							s.artifactAction = newViewAction(view, s)
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
