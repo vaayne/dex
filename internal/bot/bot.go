@@ -18,6 +18,7 @@ import (
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/prompts"
 	"github.com/vaayne/dex/internal/runner"
 )
 
@@ -26,7 +27,6 @@ var ErrInvalid = errors.New("invalid settings")
 
 // ErrNotFound means that the bot does not exist.
 var ErrNotFound = errors.New("bot not found")
-
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 
 // Workdir selects a Runner and a path together.
@@ -88,6 +88,18 @@ type Bot struct {
 	// for an uploaded image. Unknown values use the default avatar.
 	Avatar        string `json:"avatar"`
 	ContextWindow *int   `json:"contextWindow,omitzero"`
+	// InstructionsHash is the SHA-256 hex of Instructions, computed server-side
+	// so non-HTTPS clients never need crypto.subtle.
+	InstructionsHash string `json:"instructionsHash"`
+	// TemplateID links a built-in Bot template. TemplateVersion is the applied
+	// version (0 means linked without applying). TemplateLatestVersion,
+	// TemplateCustomized, and TemplateUpdateAvailable describe the link against
+	// the built-in catalog.
+	TemplateID              string `json:"templateId,omitzero"`
+	TemplateVersion         int    `json:"templateVersion,omitzero"`
+	TemplateLatestVersion   int    `json:"templateLatestVersion,omitzero"`
+	TemplateCustomized      bool   `json:"templateCustomized,omitzero"`
+	TemplateUpdateAvailable bool   `json:"templateUpdateAvailable,omitzero"`
 }
 
 // Bot reads one bot.
@@ -114,12 +126,14 @@ func botView(row sqlc.Bot) Bot {
 	if row.ContextWindow.Valid {
 		window = new(int(row.ContextWindow.Int64))
 	}
-	return Bot{
+	b := Bot{
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
 		Instructions: row.Instructions, Avatar: row.Avatar,
 	}
+	applyTemplateView(&b, row, prompts.Templates())
+	return b
 }
 
 // ListBots returns bots and their activity in creation order.
@@ -198,6 +212,8 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 }
 
 // CreateBot stores a bot. Fields the patch omits come from the default bot.
+// An optional TemplateID validates against the built-in catalog: omitted
+// instructions copy the template, explicit instructions stay untouched.
 func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,10 +227,22 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 	if a, err = s.cleanBot(ctx, id, nil, a); err != nil {
 		return Bot{}, err
 	}
+	var templateID string
+	if p.TemplateID != nil {
+		templateID = *p.TemplateID
+	}
+	tpl, linked, version, hash, err := templateColumnsForCreate(prompts.Templates(), templateID, p.Instructions)
+	if err != nil {
+		return Bot{}, err
+	}
+	if linked && p.Instructions == nil {
+		a.Instructions = tpl.Instructions
+	}
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
 		ID: id, Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
 		Instructions: a.Instructions, Avatar: a.Avatar, CreatedAt: time.Now().UnixMilli(),
+		TemplateID: tpl.ID, TemplateVersion: int64(version), TemplateHash: hash,
 	})
 	if err == nil {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)

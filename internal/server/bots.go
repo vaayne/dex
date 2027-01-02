@@ -11,14 +11,36 @@ import (
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/bot"
 	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/prompts"
 )
 
-func (h *handler) ListBotTemplates(ctx context.Context, _ api.ListBotTemplatesRequestObject) (api.ListBotTemplatesResponseObject, error) {
-	return api.ListBotTemplates200JSONResponse{}, nil
+func (h *handler) ListBotTemplates(_ context.Context, _ api.ListBotTemplatesRequestObject) (api.ListBotTemplatesResponseObject, error) {
+	return api.ListBotTemplates200JSONResponse{Templates: prompts.Templates()}, nil
 }
 
-func (h *handler) UpdateBotTemplate(ctx context.Context, _ api.UpdateBotTemplateRequestObject) (api.UpdateBotTemplateResponseObject, error) {
-	return nil, errInvalid
+func (h *handler) UpdateBotTemplate(ctx context.Context, req api.UpdateBotTemplateRequestObject) (api.UpdateBotTemplateResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	body := req.Body
+	r := bot.TemplateRequest{Action: bot.TemplateAction(body.Action)}
+	if body.TemplateId != nil {
+		r.TemplateID = *body.TemplateId
+	}
+	if body.ExpectedVersion != nil {
+		r.ExpectedVersion = *body.ExpectedVersion
+	}
+	if body.ExpectedInstructionsHash != nil {
+		r.ExpectedInstructionsHash = *body.ExpectedInstructionsHash
+	}
+	updated, err := h.Bots.UpdateTemplate(ctx, req.BotId, r)
+	if err != nil {
+		if errors.Is(err, bot.ErrConflict) {
+			return api.UpdateBotTemplate409JSONResponse{Error: err.Error()}, nil
+		}
+		return nil, err
+	}
+	return api.UpdateBotTemplate200JSONResponse(updated), nil
 }
 
 func (h *handler) ListBots(ctx context.Context, _ api.ListBotsRequestObject) (api.ListBotsResponseObject, error) {
@@ -48,6 +70,7 @@ func (h *handler) CreateBot(ctx context.Context, req api.CreateBotRequestObject)
 		FallbackProvider: b.FallbackProvider,
 		FallbackModelID:  b.FallbackModelId,
 		Instructions:     b.Instructions,
+		TemplateID:       b.TemplateId,
 	})
 	if err != nil {
 		return nil, err

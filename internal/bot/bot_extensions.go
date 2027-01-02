@@ -40,6 +40,8 @@ type ToolPatch struct {
 	ThinkingLevel    *string `json:"thinkingLevel,omitempty"`
 	FallbackProvider *string `json:"fallbackProvider,omitempty"`
 	FallbackModelID  *string `json:"fallbackModelId,omitempty"`
+	// TemplateID optionally links a built-in Bot template on bot_create.
+	TemplateID *string `json:"templateId,omitempty"`
 }
 
 // DeleteArgs is the input of bot_delete.
@@ -86,6 +88,12 @@ func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extens
 	}}
 }
 
+// createFields extends the shared field set with the optional template picker.
+func createFields(f map[string]any) map[string]any {
+	f["templateId"] = map[string]any{"type": "string", "description": "Optional built-in Bot template ID (assistant, coder, researcher). Copies the template instructions when instructions are omitted."}
+	return f
+}
+
 // ManageExtension adds the tools that change bots. Only a user-input turn in Main or a Session has
 // them, and control checks the source input again.
 func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extension {
@@ -106,8 +114,8 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 	tools := []*durable.ToolRegistration{
 		projectTool(botID, cli, h, "project_create", false, "Create on Owner request. Reuse the same UUIDv7 requestId and fields on retry.", "name", "requestId"),
 		projectTool(botID, cli, h, "project_update", false, "Patch by Project ID or unique name on Owner request. Omit unchanged fields. Clear workdir with two empty strings.", "project"),
-		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. Omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
-			map[string]any{"type": "object", "properties": fields(), "required": []string{"name"}, "additionalProperties": false},
+		botTool(botID, cli, false, "bot_create", "Create a bot only on an explicit Owner request here. Resolve with bot_list or bot_get first. Never create to update. The checks are the same as in the web create dialog. Omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values. An optional templateId links a built-in Bot template and copies its instructions when instructions are omitted.",
+			map[string]any{"type": "object", "properties": createFields(fields()), "required": []string{"name"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Create == nil {
 					return nil, errBotsUnavailable
