@@ -91,6 +91,7 @@ type workItem struct {
 	api.WorkItem
 	attentionAt, activeAt, endedAt int64
 	unreadAt                       int64
+	ownerBotID                     string
 	parentTaskKey                  string
 	isDelivery                     bool
 }
@@ -238,7 +239,12 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		if parentTaskKey == "" && source.AutomationID != "" && !source.HasOwnerMessage && s.Activity.State != api.SessionActivityStateAttention {
 			continue
 		}
+		ownerBotID := owner
+		if !source.Attribution.Conflict && source.Attribution.OwnerBotID != "" {
+			ownerBotID = source.Attribution.OwnerBotID
+		}
 		item := workItem{
+			ownerBotID:    ownerBotID,
 			parentTaskKey: parentTaskKey,
 			isDelivery:    isDelivery,
 			endedAt:       cmp.Or(source.EndedAt, source.CreatedAt),
@@ -265,7 +271,10 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 			Question: &session.Question{ID: main.Question.Id, Text: main.Question.Text, Options: main.Question.Options, Status: "open"},
 		})
 		s.Activity = &api.SessionActivity{State: api.SessionActivityStateAttention, Since: main.Since}
-		mainItem := workItem{attentionAt: cmp.Or(workValue(main.Since), int64(1))}
+		mainItem := workItem{
+			ownerBotID:  main.BotId,
+			attentionAt: cmp.Or(workValue(main.Since), int64(1)),
+		}
 		mainItem.Key, mainItem.BotId, mainItem.Session = fmt.Sprintf("%s:%d", main.BotId, main.Id), main.BotId, &s
 		add(mainItem)
 	}
@@ -337,7 +346,7 @@ func workRootOwnerBotID(item workItem) string {
 	if item.Task != nil {
 		return cmp.Or(deref(item.Task.OwnerBotId), item.BotId)
 	}
-	return item.BotId
+	return cmp.Or(item.ownerBotID, item.BotId)
 }
 
 func workRootMatchesScope(root workItem, opts workOptions) bool {
@@ -622,6 +631,7 @@ func projectMainQuestions(sessions []session.Session) []workItem {
 			BotId:       c.BotID,
 			UpdatedAt:   at,
 			Session:     &s,
+			ownerBotID:  cmp.Or(c.Attribution.OwnerBotID, c.BotID),
 			attentionAt: at,
 			endedAt:     at,
 		}

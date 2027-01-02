@@ -155,16 +155,11 @@ func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
 		return nil, err
 	}
 	open := make(map[int64]sqlc.Question, len(questions))
-	qIDs := make([]int64, 0, len(questions))
 	for _, q := range questions {
 		open[q.SessionID] = q
-		qIDs = append(qIDs, q.SessionID)
-	}
-	qAttrs, err := s.ResolveAttributions(ctx, qIDs)
-	if err != nil {
-		return nil, err
 	}
 	out := make([]Session, 0, len(rows))
+	ids := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		if isolatedEventSession(r.ChannelKey) || r.ChannelKey != MainKey && r.AutomationID != "" && r.HasOwnerMessage == 0 {
 			continue
@@ -179,14 +174,24 @@ func (s *Service) BoardSessions(ctx context.Context) ([]Session, error) {
 				return nil, err
 			}
 			c.Question = &q
-			if attr, ok := qAttrs[c.ID]; ok {
-				c.Attribution = attr
-				if attr.ActiveDelivery && !attr.Conflict {
-					c.TaskKey, c.TaskTitle = attr.TaskKey, attr.TaskTitle
-				}
-			}
 		}
 		out = append(out, c)
+		ids = append(ids, r.ID)
+	}
+	attrs, err := s.ResolveAttributions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		attr, ok := attrs[out[i].ID]
+		if !ok {
+			continue
+		}
+		out[i].Attribution = attr
+		out[i].ParentID = attr.EffectiveParentID
+		if out[i].Question != nil && attr.ActiveDelivery && !attr.Conflict {
+			out[i].TaskKey, out[i].TaskTitle = attr.TaskKey, attr.TaskTitle
+		}
 	}
 	return out, nil
 }

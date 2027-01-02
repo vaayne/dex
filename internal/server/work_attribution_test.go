@@ -130,3 +130,52 @@ func TestDeliveryTasksKeepsFirstRecordedTask(t *testing.T) {
 		t.Fatalf("delivery 11 = %d, want 3", got[11])
 	}
 }
+
+func TestWorkOwnerBotIDFilterUsesResolvedRootOwnerWithoutVisibleMain(t *testing.T) {
+	t.Parallel()
+	// Alpha Main (101) has no open question, so it is absent from items.
+	// It delegated to Beta child (102), which delegated to Gamma grandchild (103).
+	// Resolved Attribution carries OwnerBotID="alpha" while BotId keeps each actual executor.
+	child := workItem{
+		Key:        "beta:102",
+		BotId:      "beta",
+		UpdatedAt:  200,
+		ownerBotID: "alpha",
+		endedAt:    200,
+		Session: &api.Session{
+			Id: 102, BotId: new("beta"), ParentId: new(int64(101)), ParentBotId: new("alpha"), Title: "Delegated child",
+		},
+	}
+	grandchild := workItem{
+		Key:        "gamma:103",
+		BotId:      "gamma",
+		UpdatedAt:  210,
+		ownerBotID: "alpha",
+		endedAt:    210,
+		Session: &api.Session{
+			Id: 103, BotId: new("gamma"), ParentId: new(int64(102)), ParentBotId: new("beta"), Title: "Delegated grandchild",
+		},
+	}
+	items := []workItem{child, grandchild}
+
+	var forAlpha api.WorkPage
+	groupWork(&forAlpha, items, workOptions{ownerBotID: "alpha", limit: 10})
+	if len(forAlpha.Recent) != 1 {
+		t.Fatalf("ownerBotId=alpha branches = %+v, want 1", forAlpha.Recent)
+	}
+	branch := forAlpha.Recent[0]
+	if branch.Root.Key != "beta:102" || branch.Root.BotId != "beta" {
+		t.Fatalf("ownerBotId=alpha root = %+v, want executor beta:102", branch.Root)
+	}
+	if len(branch.Children) != 1 || branch.Children[0].Key != "gamma:103" || branch.Children[0].BotId != "gamma" {
+		t.Fatalf("ownerBotId=alpha children = %+v, want executor gamma:103", branch.Children)
+	}
+
+	for _, nonOwner := range []string{"beta", "gamma"} {
+		var page api.WorkPage
+		groupWork(&page, items, workOptions{ownerBotID: nonOwner, limit: 10})
+		if len(page.Needs)+len(page.Pinned)+len(page.Active)+len(page.Recent) != 0 {
+			t.Fatalf("ownerBotId=%s unexpectedly included alpha-owned delegation: %+v", nonOwner, page)
+		}
+	}
+}

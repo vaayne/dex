@@ -196,17 +196,24 @@ func TestAttributionProjectionsAndControlTargetRejectCrossProjectChild(t *testin
 		t.Fatalf("Get conflict = %+v", conflict)
 	}
 
+	// Pending work on a cross-project conflicting child must not expose its raw ParentID on Board.
+	if _, err := f.svc.db.ExecContext(ctx, `INSERT INTO submissions (id, session_id, source, content, status, created_at) VALUES ('sub-121-pending', 121, 'parent', 'work', 'pending', 5)`); err != nil {
+		t.Fatal(err)
+	}
+
 	board, err := f.svc.BoardSessions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var main, childQ *Session
+	var main, childQ, conflictBoard *Session
 	for i := range board {
 		switch board[i].ID {
 		case 101:
 			main = &board[i]
 		case 111:
 			childQ = &board[i]
+		case 121:
+			conflictBoard = &board[i]
 		}
 	}
 	if main == nil || main.Question == nil || !main.Attribution.IsProjectMain || main.ProjectID != "proj-alpha" || main.TaskKey != "" {
@@ -214,6 +221,9 @@ func TestAttributionProjectionsAndControlTargetRejectCrossProjectChild(t *testin
 	}
 	if childQ == nil || childQ.Question == nil || childQ.Attribution.RootKind != RootTask || childQ.TaskKey != "T-1" {
 		t.Fatalf("BoardSessions child question = %+v", childQ)
+	}
+	if conflictBoard == nil || !conflictBoard.Attribution.Conflict || conflictBoard.ParentID != 0 {
+		t.Fatalf("BoardSessions conflicting cross-project child kept raw ParentID: %+v", conflictBoard)
 	}
 
 	caller, err := f.q.GetSession(ctx, 110)

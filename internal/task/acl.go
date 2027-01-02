@@ -162,10 +162,6 @@ func OwnerBotID(t sqlc.Task) string {
 
 // OwnerMain resolves the verified Main Session ID that owns acceptance for t.
 func OwnerMain(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (int64, error) {
-	return ownerMain(ctx, q, t)
-}
-
-func ownerMain(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (int64, error) {
 	if t.ProjectID.Valid && t.ProjectID.String == "" {
 		return 0, sql.ErrNoRows
 	}
@@ -176,7 +172,7 @@ func (a Actor) manages(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (bool,
 	if !a.isBot() || a.child || a.scoped || a.sourceID == "" || a.projectID != t.ProjectID || (t.ProjectID.Valid && t.ProjectID.String == "") || a.botID != OwnerBotID(t) {
 		return false, nil
 	}
-	id, err := ownerMain(ctx, q, t)
+	id, err := OwnerMain(ctx, q, t)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

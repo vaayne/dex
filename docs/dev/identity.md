@@ -62,9 +62,12 @@ Acceptance and delivery use separate checks:
   in the same Project and must hold a live pending input bound to that Task
   generation. A child Session, an ordinary fork, a retired generation, a
   cross-Project input, and an unrelated Bot fail closed.
-- Only the responsible Session can submit `in_review`. Only the manager can set
-  `done` or cancel/close a Task. A manager cannot combine reassignment with a
-  review or closeout decision.
+- Only the responsible Session can submit `in_review`. Only the Owner or Task
+  Owner Main can set `done`. Cancellation keeps the existing write contract
+  where an authenticated Session in the same Project (including a delivery
+  Session canceling its own Task) or the Owner may cancel an open Task
+  (`TestUserTaskDeliverySessionCanCancelItsOwnTask`). A manager cannot combine
+  reassignment with a review or closeout decision.
 - Workdir updates require an Owner, the Task Owner Main, or the current bound
   responsible delivery Session. The active responsible Session must match
   `project_id` and `assignee_bot_id`. Live decisions, workers, queued input,
@@ -203,17 +206,19 @@ profile. The same split applies to:
 to `engine.TaskContext`, never from a CLI profile path alone. The Automation
 visibility rule is:
 
-- If the caller Session has a Project, only Automations with the same
-  `automations.project_id` are visible.
-- If the caller Session has no Project and its Bot equals the tool caller Bot,
-  projectless Automations are visible.
-- If the caller Session uses a different Bot or a converted storage profile,
-  only rows whose stored Project equals the Session Project are visible;
-  projectless rows are excluded.
-- `automation_list` filters by the resolved Project or by `none` for a
-  projectless scope. `automation_get`, `automation_update`, and
-  `automation_run` return `ErrNotFound` before any write. The writer transaction
-  rechecks the same scope before mutation and before admitting a run.
+- If the caller Session has a Project (`conv.ProjectID.Valid`), visibility is
+  restricted to Automations with the exact same `automations.project_id`.
+- If the caller Session has no Project and runs under a historical delegated
+  profile (`conv.BotID != c.BotID`), visibility is restricted to projectless
+  Automations (`project_id IS NULL`, `filter = "none"` in `automation_list`).
+- If the caller Session has no Project and its Bot equals the tool caller Bot
+  (`!conv.ProjectID.Valid && conv.BotID == c.BotID`), the caller is an ordinary
+  projectless Bot and keeps its existing unfiltered Bot scope (`filter = ""`).
+- `automation_get`, `automation_update`, and `automation_run` compare the raw
+  `sqlc.Automation.ProjectID` (preserving SQL `NULL` vs empty string) and return
+  `ErrNotFound` before any write when restricted and mismatched. The writer
+  transaction rechecks the same scope before mutation and before admitting a
+  run.
 
 Automation runs and results stay tied to the persisted owner and Project.
 `automations.bot_id` can name a converted storage profile; it must not be

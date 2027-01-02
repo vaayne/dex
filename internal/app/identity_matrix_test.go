@@ -656,6 +656,28 @@ func TestIdentityMatrixProjectsTasksIsolation(t *testing.T) {
 		t.Fatalf("fixed owner Main did not accept standalone Task = %+v", accepted)
 	}
 	waitQuiet(t, conn)
+
+	// Standalone cross-Bot delegation without an open Main question still filters by root ownerBotId.
+	delegatedRef := matrixSpawnChild(t, d, helper.ID, helperMain, map[string]any{
+		"bot": reviewer.ID, "title": "Delegated Without Visible Main", "message": "delegated standalone hello",
+		"provider": "faux", "modelId": "echo",
+	})
+	delegatedID := matrixChildID(t, delegatedRef)
+	waitQuiet(t, conn)
+	delegatedKey := fmt.Sprintf("%s:%d", reviewer.ID, delegatedID)
+	delegatedBranch := matrixFindWorkBranch(t, d, "?ownerBotId="+helper.ID+"&limit=100", delegatedKey)
+	if delegatedBranch.Root.BotId != reviewer.ID || delegatedBranch.Root.Session == nil || delegatedBranch.Root.Session.Id != delegatedID {
+		t.Fatalf("ownerBotId=helper delegated branch = %+v", delegatedBranch)
+	}
+	var reviewerOwned api.WorkPage
+	d.must(t, http.MethodGet, "/api/work/sessions?ownerBotId="+reviewer.ID+"&limit=100", nil, &reviewerOwned)
+	for _, group := range [][]api.WorkBranch{reviewerOwned.Needs, reviewerOwned.Pinned, reviewerOwned.Active, reviewerOwned.Recent} {
+		for _, b := range group {
+			if b.Root.Key == delegatedKey {
+				t.Fatalf("ownerBotId=reviewer unexpectedly returned helper-owned delegation: %+v", b)
+			}
+		}
+	}
 }
 
 func matrixAutomation(t *testing.T, d *dex, botID, projectID, name string) api.Automation {
@@ -773,7 +795,7 @@ func TestIdentityMatrixConvertedProfilesCLICompact(t *testing.T) {
 	t.Parallel()
 	f := startCompactFixture(t, false)
 
-	// 1. Pre-conversion Bot profile.
+	// 1. Pre-conversion Bot profile, then convert THAT SAME Bot and continue the SAME CLI thread across conversion + manual Compact.
 	var before apiBot
 	f.d.must(t, http.MethodPost, "/api/bots", map[string]string{
 		"name": "PreConversion", "provider": f.provider, "modelId": "codex-synth",
@@ -792,14 +814,28 @@ func TestIdentityMatrixConvertedProfilesCLICompact(t *testing.T) {
 		t.Fatalf("pre-conversion profile compact=%+v", st)
 	}
 
-	// 2. Converted Project Main with the historical storage profile.
+	// Convert the SAME Bot with an active CLI binding and continue chatting + compacting on its converted Project Main.
+	convertSource(t, f.d, before.ID)
+	convertedSamePath := fmt.Sprintf("/api/bots/coordinator/sessions/%d", beforeMain.ID)
+	wConvertedSame := f.d.watchPath(t, convertedSamePath+"/events")
+	f.sendOn(t, convertedSamePath, wConvertedSame, "same bot after conversion", "reply:synth-thread-1:3")
+	f.d.must(t, http.MethodPost, convertedSamePath+"/compact", map[string]string{"id": uuid.NewV7().String(), "instructions": "keep after convert"}, nil, http.StatusAccepted)
+	assertCompactionBoundary(t, wConvertedSame)
+	f.sendOn(t, convertedSamePath, wConvertedSame, "same bot after convert compact", "reply:synth-thread-1:4")
+	st = f.stats(t)
+	// Conversion evicts the old handle once; post-conversion resume + manual Compact reuses that single converted handle (Opens=2, Compacts=2) and keeps synth-thread-1.
+	if len(st.Opens) != 2 || len(st.Compacts) != 2 || st.LockErrors != 0 {
+		t.Fatalf("same-bot across conversion compact=%+v", st)
+	}
+
+	// 2. Freshly converted Project Main (historical storage profile opened after conversion).
 	convertedPath, wConverted := f.convertedMain(t)
-	f.sendOn(t, convertedPath, wConverted, "converted before", "reply:synth-thread-2:3")
+	f.sendOn(t, convertedPath, wConverted, "converted before", "reply:synth-thread-2:5")
 	f.d.must(t, http.MethodPost, convertedPath+"/compact", map[string]string{"id": uuid.NewV7().String(), "instructions": "keep"}, nil, http.StatusAccepted)
 	assertCompactionBoundary(t, wConverted)
-	f.sendOn(t, convertedPath, wConverted, "converted after", "reply:synth-thread-2:4")
+	f.sendOn(t, convertedPath, wConverted, "converted after", "reply:synth-thread-2:6")
 	st = f.stats(t)
-	if len(st.Opens) != 2 || len(st.Compacts) != 2 || st.LockErrors != 0 {
+	if len(st.Opens) != 3 || len(st.Compacts) != 3 || st.LockErrors != 0 {
 		t.Fatalf("converted profile compact=%+v", st)
 	}
 
@@ -809,26 +845,31 @@ func TestIdentityMatrixConvertedProfilesCLICompact(t *testing.T) {
 	newPath := fmt.Sprintf("/api/bots/coordinator/sessions/%d", newProject.MainSessionID)
 	f.configureSession(t, newPath)
 	wNew := f.d.watchPath(t, newPath+"/events")
-	f.sendOn(t, newPath, wNew, "new project before", "reply:synth-thread-3:5")
+	f.sendOn(t, newPath, wNew, "new project before", "reply:synth-thread-3:7")
 	f.d.must(t, http.MethodPost, newPath+"/compact", map[string]string{"id": uuid.NewV7().String(), "instructions": "keep"}, nil, http.StatusAccepted)
 	assertCompactionBoundary(t, wNew)
-	f.sendOn(t, newPath, wNew, "new project after", "reply:synth-thread-3:6")
+	f.sendOn(t, newPath, wNew, "new project after", "reply:synth-thread-3:8")
 	st = f.stats(t)
-	if len(st.Opens) != 3 || len(st.Compacts) != 3 || st.LockErrors != 0 {
+	if len(st.Opens) != 4 || len(st.Compacts) != 4 || st.LockErrors != 0 {
 		t.Fatalf("new project compact=%+v", st)
 	}
 
 	// 4. Ordinary Bot Main.
 	plainPath, wPlain := f.botMain(t)
-	f.sendOn(t, plainPath, wPlain, "plain bot before", "reply:synth-thread-4:7")
+	f.sendOn(t, plainPath, wPlain, "plain bot before", "reply:synth-thread-4:9")
 	f.d.must(t, http.MethodPost, plainPath+"/compact", map[string]string{"id": uuid.NewV7().String(), "instructions": "keep"}, nil, http.StatusAccepted)
 	assertCompactionBoundary(t, wPlain)
-	f.sendOn(t, plainPath, wPlain, "plain bot after", "reply:synth-thread-4:8")
+	f.sendOn(t, plainPath, wPlain, "plain bot after", "reply:synth-thread-4:10")
 	st = f.stats(t)
-	if len(st.Opens) != 4 || len(st.Compacts) != 4 || len(st.Inputs) != 8 || st.LockErrors != 0 {
+	if len(st.Opens) != 5 || len(st.Compacts) != 5 || len(st.Inputs) != 10 || st.LockErrors != 0 {
 		t.Fatalf("plain Bot compact=%+v", st)
 	}
-	wantThreads := []string{"synth-thread-1", "synth-thread-1", "synth-thread-2", "synth-thread-2", "synth-thread-3", "synth-thread-3", "synth-thread-4", "synth-thread-4"}
+	wantThreads := []string{
+		"synth-thread-1", "synth-thread-1", "synth-thread-1", "synth-thread-1",
+		"synth-thread-2", "synth-thread-2",
+		"synth-thread-3", "synth-thread-3",
+		"synth-thread-4", "synth-thread-4",
+	}
 	for i, want := range wantThreads {
 		if st.Inputs[i].SessionID != want {
 			t.Fatalf("input %d thread = %q, want %q (stats=%+v)", i, st.Inputs[i].SessionID, want, st)

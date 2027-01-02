@@ -270,7 +270,7 @@ func mainWakeBody(t sqlc.Task, reason, detail string) string {
 // A new or legacy Bot may never have opened Main. Once pinned, a missing
 // Main is an integrity error. Never adopt an invalid channel as Main.
 func (l *Ledger) requireOwnerMain(ctx context.Context, t sqlc.Task, now int64) (int64, error) {
-	id, err := ownerMain(ctx, l.q, t)
+	id, err := OwnerMain(ctx, l.q, t)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
@@ -283,7 +283,7 @@ func (l *Ledger) requireOwnerMain(ctx context.Context, t sqlc.Task, now int64) (
 			if _, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: t.AssigneeBotID, ChannelKey: "main", CreatedAt: now}); err != nil {
 				return 0, err
 			}
-			return ownerMain(ctx, l.q, t)
+			return OwnerMain(ctx, l.q, t)
 		}
 	}
 	return 0, fmt.Errorf("task %s has no valid Owner Main", FormatKey(t.Number))
