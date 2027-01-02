@@ -32,8 +32,11 @@ export type Scenario =
 declare global {
   interface Window {
     dexTestScenario: Scenario;
+    dexTestInvalidateQueries?: () => Promise<void>;
   }
 }
+
+window.dexTestInvalidateQueries = () => queryClient.invalidateQueries();
 
 function ScenarioView({ scenario }: { scenario: Scenario }) {
   switch (scenario.kind) {

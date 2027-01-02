@@ -161,10 +161,10 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
   const [dirty, setDirty] = useState(false);
 
   const patchTask = useMutation({
-    mutationFn: async (changes: TaskUpdate) => {
+    mutationFn: async ({ changes, revision }: { changes: TaskUpdate; revision?: number }) => {
       const { error, response } = await updateTask({
         path: { taskKey: task.key },
-        headers: { "If-Match": task.revision },
+        headers: { "If-Match": revision ?? task.revision },
         body: changes,
       });
 
@@ -175,7 +175,7 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
 
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: (_, { status }) => {
+    onSuccess: (_, { changes: { status } }) => {
       if (status === "in_progress") playHaptic("medium");
 
       if (status === "done") playHaptic("success");
@@ -200,14 +200,14 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
           <DropdownMenuItem
             variant="destructive"
             disabled={patchTask.isPending}
-            onClick={() => patchTask.mutate({ status: "cancelled" })}
+            onClick={() => patchTask.mutate({ changes: { status: "cancelled" } })}
           >
             Cancel task
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem
             disabled={patchTask.isPending}
-            onClick={() => patchTask.mutate({ status: "in_progress" })}
+            onClick={() => patchTask.mutate({ changes: { status: "in_progress" } })}
           >
             Reopen task
           </DropdownMenuItem>
@@ -223,7 +223,7 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
         pending={patchTask.isPending}
         onClose={() => setDialog(null)}
         onSave={async (nextTitle) => {
-          await patchTask.mutateAsync({ title: nextTitle });
+          await patchTask.mutateAsync({ changes: { title: nextTitle } });
           setDialog(null);
         }}
       />
@@ -240,7 +240,7 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
         sessions={detail.sessions}
         projectWorkdir={project?.workdir}
         pending={dirty || patchTask.isPending}
-        onPatch={(changes) => patchTask.mutateAsync(changes)}
+        onPatch={(changes, revision) => patchTask.mutateAsync({ changes, revision })}
       />
 
       {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
@@ -364,12 +364,13 @@ export function TaskPropertyStrip({
   sessions: TaskSession[];
   projectWorkdir?: TaskSummary["workdir"];
   pending: boolean;
-  onPatch: (changes: TaskUpdate) => Promise<void>;
+  onPatch: (changes: TaskUpdate, revision?: number) => Promise<void>;
 }) {
+  const client = useQueryClient();
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [confirmForceClose, setConfirmForceClose] = useState(false);
-  const [workdirOpen, setWorkdirOpen] = useState(false);
+  const [workdirRevision, setWorkdirRevision] = useState<number | null>(null);
   const workdirTrigger = useRef<HTMLButtonElement>(null);
   const runners = useQuery(listRunnersOptions());
   const runnerChoices = projectRunnerChoices(runners.data?.runners);
@@ -475,7 +476,7 @@ export function TaskPropertyStrip({
           aria-describedby={workdirAvailability.reason ? `task-workdir-hint-${task.key}` : undefined}
           title={workdirAvailability.reason ?? workdirLabel}
           disabled={pending || workdirAvailability.disabled}
-          onClick={() => setWorkdirOpen(true)}
+          onClick={() => setWorkdirRevision(task.revision)}
         >
           <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="text-muted-foreground">Environment</span>
@@ -572,7 +573,7 @@ export function TaskPropertyStrip({
         </div>
       ) : null}
 
-      {workdirOpen ? (
+      {workdirRevision !== null ? (
         <WorkdirDialog
           mode="task"
           botId={task.assigneeBotId}
@@ -583,9 +584,32 @@ export function TaskPropertyStrip({
           mutationKey={["updateTaskWorkdir", task.key]}
           finalFocus={() => workdirTrigger.current}
           onSave={async (next) => {
-            await onPatch({ workdir: next });
+            try {
+              await onPatch({ workdir: next }, workdirRevision);
+            } catch (err) {
+              if (err instanceof TaskConflict) {
+                const fresh = await client.fetchQuery({
+                  ...getTaskOptions({ path: { taskKey: task.key } }),
+                  staleTime: 0,
+                });
+
+                setWorkdirRevision(fresh.task.revision);
+
+                const latest = fresh.task.workdir
+                  ? `${runnerName(fresh.task.workdir.runnerId, runnerChoices)}${fresh.task.workdir.path ? ` · ${fresh.task.workdir.path}` : ""}`
+                  : fresh.task.projectId
+                    ? "Project default"
+                    : "Not pinned yet";
+
+                throw new TaskConflict(
+                  `This task changed before your update (latest: ${latest}). Review your selection and click Apply again to confirm.`,
+                );
+              }
+
+              throw err;
+            }
           }}
-          onClose={() => setWorkdirOpen(false)}
+          onClose={() => setWorkdirRevision(null)}
         />
       ) : null}
     </div>

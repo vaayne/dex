@@ -91,7 +91,19 @@ beforeEach(() => {
 });
 
 describe("botTemplateStatus", () => {
-  test("maps not applied, update available, customized, and up to date in priority order", () => {
+  test("maps not applied (including omitted templateVersion from Go omitzero), update available, customized, and up to date in priority order", () => {
+    expect(
+      botTemplateStatus(
+        makeBot({
+          templateId: "coder",
+          templateVersion: undefined,
+          templateLatestVersion: 2,
+          templateUpdateAvailable: undefined,
+          templateCustomized: true,
+        }),
+      ).label,
+    ).toBe("Not yet applied · v2 available");
+
     expect(
       botTemplateStatus(
         makeBot({

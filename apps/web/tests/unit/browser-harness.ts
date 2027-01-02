@@ -63,13 +63,16 @@ function templateBotFields(bot: StoredBot, catalog: BotTemplate[]): Partial<Bot>
   }
 
   const version = bot.templateVersion ?? 0;
+  const hash = bot.templateHash ?? "";
+  const customized = hash === "" || sha256(bot.instructions) !== hash;
 
+  // Match Go's json:"...,omitzero" serialization: omit 0 and false on the wire.
   return {
     templateId: bot.templateId,
-    templateVersion: version,
+    templateVersion: version > 0 ? version : undefined,
     templateLatestVersion: tpl.version,
-    templateCustomized: version > 0 && sha256(bot.instructions) !== (bot.templateHash ?? ""),
-    templateUpdateAvailable: version < tpl.version,
+    templateCustomized: customized || undefined,
+    templateUpdateAvailable: version > 0 && version < tpl.version ? true : undefined,
   };
 }
 

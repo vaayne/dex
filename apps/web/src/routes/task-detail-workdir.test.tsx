@@ -321,11 +321,14 @@ describe("Task working environment UI", () => {
 
       backend.state.busyTaskKeys.clear();
       backend.state.tasks["T-1"]!.task.revision = 2;
+      backend.state.tasks["T-1"]!.task.workdir = { runnerId: "local", path: "/tmp/concurrent" };
 
       await dialog.getByRole("button", { name: "Apply", exact: true }).click();
       await expect
         .poll(() => dialog.getByRole("alert").allTextContents())
-        .toEqual([expect.stringContaining("This task changed before your update")]);
+        .toEqual([
+          expect.stringContaining("This task changed before your update (latest: Local · /tmp/concurrent)"),
+        ]);
 
       await dialog.getByRole("button", { name: "Apply", exact: true }).click();
       await page.getByRole("button", { name: "Task working environment: Local · /tmp/busy" }).waitFor();
@@ -337,13 +340,49 @@ describe("Task working environment UI", () => {
     }
   }, 30000);
 
+  test("pins the opened Task revision even after background refresh so concurrent updates return 412", async () => {
+    backend.state.tasks = {
+      "T-1": makeDetail(makeTask({ revision: 1, workdir: { runnerId: "local", path: "/tmp/initial" } })),
+    };
+    const { page, close } = await harness.open({ kind: "task-detail", taskKey: "T-1" });
+
+    try {
+      await page.getByRole("button", { name: "Task working environment: Local · /tmp/initial" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Directory path", { exact: true }).fill("/tmp/stale-edit");
+
+      // Simulate another window updating the Task and triggering a background refresh while the dialog stays open.
+      backend.state.tasks["T-1"]!.task.revision = 2;
+      backend.state.tasks["T-1"]!.task.workdir = { runnerId: "local", path: "/tmp/from-other-window" };
+      await page.evaluate(() => window.dexTestInvalidateQueries?.());
+      await expect
+        .poll(() => backend.requests.filter((r) => r.method === "GET" && r.url === "/api/tasks/T-1").length)
+        .toBeGreaterThanOrEqual(2);
+
+      // Submitting must still send If-Match: 1 (the revision when opened), triggering 412 instead of overwriting.
+      await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect
+        .poll(() => dialog.getByRole("alert").allTextContents())
+        .toEqual([
+          expect.stringContaining(
+            "This task changed before your update (latest: Local · /tmp/from-other-window)",
+          ),
+        ]);
+
+      const patches = backend.requests.filter((r) => r.method === "PATCH" && r.url === "/api/tasks/T-1");
+      expect(patches.map((p) => String(p.headers["if-match"]))).toEqual(["1"]);
+    } finally {
+      await close();
+    }
+  }, 30000);
+
   test("renders Task working environment and dialog without horizontal overflow on mobile dark", async () => {
     backend.state.tasks = {
       "T-1": makeDetail(
         makeTask({
           workdir: {
             runnerId: "ssh-1",
-            path: "/home/vaayne/workspace/projects/dex/worktrees/extremely-long-task-branch-name",
+            path: "/srv/workspaces/example/worktrees/extremely-long-task-branch-name",
           },
         }),
       ),

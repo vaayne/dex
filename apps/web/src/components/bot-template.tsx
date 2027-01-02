@@ -138,14 +138,15 @@ class TemplateConflict extends Error {}
 type TemplateStatus = { label: string; status: StatusBadgeStatus; tone: StatusBadgeTone };
 
 export function botTemplateStatus(bot: Bot): TemplateStatus {
-  const latest = bot.templateLatestVersion ?? bot.templateVersion ?? 0;
+  const appliedVersion = bot.templateVersion ?? 0;
+  const latest = bot.templateLatestVersion ?? appliedVersion;
 
-  if (bot.templateVersion === 0)
+  if (bot.templateId && appliedVersion === 0)
     return { label: `Not yet applied · v${latest} available`, status: "ready", tone: "notice" };
 
   if (bot.templateUpdateAvailable)
     return {
-      label: `Update available v${bot.templateVersion} → v${latest}`,
+      label: `Update available v${appliedVersion} → v${latest}`,
       status: "in_review",
       tone: "notice",
     };
@@ -218,13 +219,24 @@ export function BotTemplatePanel({
       setDraftStep(false);
 
       try {
-        const latest = await client.fetchQuery({
-          ...getBotOptions({ path: { botId } }),
-          staleTime: 0,
-        });
+        const [latest, catalog] = await Promise.all([
+          client.fetchQuery({
+            ...getBotOptions({ path: { botId } }),
+            staleTime: 0,
+          }),
+          client.fetchQuery({
+            ...listBotTemplatesOptions(),
+            staleTime: 0,
+          }),
+        ]);
+
+        const refreshedTemplate =
+          catalog.templates.find(
+            (item) => item.id === (latest.templateId ?? variables.preview!.template.id),
+          ) ?? variables.preview.template;
 
         setPreview({
-          ...variables.preview,
+          template: refreshedTemplate,
           instructions: latest.instructions,
           instructionsHash: latest.instructionsHash ?? "",
         });
@@ -236,7 +248,8 @@ export function BotTemplatePanel({
     },
   });
 
-  const updateAvailable = Boolean(bot.templateUpdateAvailable || bot.templateVersion === 0);
+  const appliedVersion = bot.templateVersion ?? 0;
+  const updateAvailable = Boolean(bot.templateUpdateAvailable || (bot.templateId && appliedVersion === 0));
   const canApply = Boolean(bot.templateCustomized || updateAvailable);
 
   const applyLabel = updateAvailable
