@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vaayne/dex/harness/durable"
 	"github.com/vaayne/dex/harness/env"
 	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/runner"
@@ -81,17 +82,25 @@ func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.C
 }
 
 // RunnerOffline reports a disconnected Machine without opening a workspace.
+// The reference may be a public business Ref or an internal profile Ref; both
+// resolve to the conversation's runtime resource key without opening it.
 // Other configuration errors belong to the normal launch checks.
-func (a *Bots) RunnerOffline(ctx context.Context, botID, runnerID string) bool {
+func (a *Bots) RunnerOffline(ctx context.Context, ref Ref, runnerID string) bool {
 	if runnerID == runner.LocalID {
 		return false
 	}
-	envs := a.environments(botID)
+	key := ref.BotID
+	if ref.ID > 0 {
+		if resolved, err := a.resourceOwner(ctx, durable.ConversationID(ref.ID)); err == nil {
+			key = resolved
+		}
+	}
+	envs := a.environments(key)
 	return envs != nil && envs.status(ctx, runnerID) == "offline"
 }
 
-func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (string, error) {
-	envs := a.environments(botID)
+func (a *Bots) cliWorkdir(ctx context.Context, runtimeKey, runnerID, cwd string) (string, error) {
+	envs := a.environments(runtimeKey)
 	if envs == nil {
 		return "", ErrClosed
 	}
@@ -104,20 +113,25 @@ func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (str
 			return "", remoteCLIPathError(err, "The bot workspace is unavailable on the Runner.")
 		}
 		cwd = target.Handle.Workspace()
-	} else if err := a.validateWorkdir(ctx, botID, runnerID, cwd); err != nil {
+	} else if err := a.validateWorkdir(ctx, runtimeKey, runnerID, cwd); err != nil {
 		return "", remoteCLIPathError(err, "The CLI working directory is unavailable on the Runner.")
 	}
 	return cwd, nil
 }
 
 // PinCLITurn keeps the provider connection and the original workdir for this turn.
-func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID int64, target CLITarget) (CLIBinding, error) {
+// profileRef carries the validated profile BotID and conversation ID; the runtime
+// key drives resource/Runner lookups and the profile drives physical directories.
+func (a *Bots) PinCLITurn(ctx context.Context, runnerID string, profileRef Ref, sessionID int64, target CLITarget) (CLIBinding, error) {
+	id, err := a.resolveProfileIdentity(ctx, profileRef)
+	if err != nil {
+		return CLIBinding{}, err
+	}
 	workdir := CLIToolWorkdir{RunnerID: target.RunnerID, DefaultWorkspace: target.Cwd == "", Remote: runnerID != target.RunnerID}
 	var pin CLIBinding
-	var err error
 	cwd, dir := target.Cwd, ""
 	if workdir.Remote {
-		workdir.Cwd, err = a.cliWorkdir(ctx, botID, workdir.RunnerID, cwd)
+		workdir.Cwd, err = a.cliWorkdir(ctx, id.runtimeKey, workdir.RunnerID, cwd)
 		if err != nil {
 			return CLIBinding{}, err
 		}
@@ -127,11 +141,11 @@ func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID
 	}
 	switch {
 	case runnerID != runner.LocalID:
-		pin, err = a.pinMachineCLIDir(ctx, runnerID, botID, cwd, dir)
+		pin, err = a.pinMachineCLIDir(ctx, runnerID, id.profile, cwd, dir)
 	case dir != "":
-		pin, err = a.pinLocalCLIDir(ctx, botID, filepath.Join("cli-sessions", dir))
+		pin, err = a.pinLocalCLIDir(ctx, id.profile, filepath.Join("cli-sessions", dir))
 	case cwd == "":
-		pin, err = a.pinLocalCLIDir(ctx, botID, "workspace")
+		pin, err = a.pinLocalCLIDir(ctx, id.profile, "workspace")
 	default:
 		pin, err = a.pinCLI(ctx, cwd)
 	}

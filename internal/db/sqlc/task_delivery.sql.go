@@ -13,7 +13,9 @@ import (
 const activeTaskInput = `-- name: ActiveTaskInput :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, t.runner_id, t.cwd FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id
+JOIN sessions c ON c.id = s.session_id
 WHERE s.id = ?1 AND s.session_id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
+    AND c.project_id IS t.project_id
     AND (t.status = 'in_progress' OR (t.status = 'in_review' AND s.session_sender_id IS NOT NULL))
 `
 
@@ -135,14 +137,19 @@ func (q *Queries) ClearTaskAcceptance(ctx context.Context, arg ClearTaskAcceptan
 }
 
 const countTaskTreePendingWork = `-- name: CountTaskTreePendingWork :one
-WITH RECURSIVE tree(id) AS (
-  SELECT CAST(?1 AS INTEGER)
+WITH RECURSIVE tree(id, project_id) AS (
+  SELECT c.id, c.project_id FROM sessions c
+  JOIN tasks t ON t.id = ?1
+  WHERE c.id = CAST(?2 AS INTEGER) AND c.project_id IS t.project_id
   UNION
-  SELECT i_s.session_id FROM task_inputs i
+  SELECT c.id, c.project_id FROM task_inputs i
+  JOIN tasks t ON t.id = i.task_id
   JOIN submissions i_s ON i_s.id = i.submission_id
-  WHERE i.task_id = ?2 AND i.generation = ?3
+  JOIN sessions c ON c.id = i_s.session_id
+  WHERE i.task_id = ?1 AND i.generation = ?3 AND c.project_id IS t.project_id
   UNION
-  SELECT c.id FROM sessions c JOIN tree t ON c.parent_id = t.id
+  SELECT c.id, c.project_id FROM sessions c JOIN tree tr ON c.parent_id = tr.id
+  WHERE c.project_id IS tr.project_id
 )
 SELECT CAST(
   (SELECT count(*) FROM submissions s
@@ -158,8 +165,8 @@ AS INTEGER)
 `
 
 type CountTaskTreePendingWorkParams struct {
-	SessionID  int64  `json:"session_id"`
 	TaskID     string `json:"task_id"`
+	SessionID  int64  `json:"session_id"`
 	Generation int64  `json:"generation"`
 	ExcludeIds any    `json:"exclude_ids"`
 }
@@ -168,8 +175,8 @@ type CountTaskTreePendingWorkParams struct {
 // sessions bound to the current Task generation, and all descendant child Sessions.
 func (q *Queries) CountTaskTreePendingWork(ctx context.Context, arg CountTaskTreePendingWorkParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countTaskTreePendingWork,
-		arg.SessionID,
 		arg.TaskID,
+		arg.SessionID,
 		arg.Generation,
 		arg.ExcludeIds,
 	)
@@ -191,8 +198,10 @@ SELECT
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
     WHERE source.task_id = ?1 AND source.generation = ?2
     AND m.state = 'scheduled' AND (m.kind <> 'event' OR m.wait_for = 1)) AS INTEGER) AS monitors
-FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
+FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
+    AND c.project_id IS t.project_id
     AND s.id NOT IN (SELECT value FROM json_each(?3))
 `
 
@@ -402,15 +411,21 @@ func (q *Queries) ListTaskDeliverySessions(ctx context.Context, arg ListTaskDeli
 }
 
 const listTaskScopeSessions = `-- name: ListTaskScopeSessions :many
-WITH RECURSIVE tree(id) AS (
-    SELECT t.responsible_session_id FROM tasks t WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
+WITH RECURSIVE tree(id, project_id) AS (
+    SELECT c.id, c.project_id FROM tasks t
+    JOIN sessions c ON c.id = t.responsible_session_id
+    WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
+      AND c.project_id IS t.project_id AND c.bot_id = t.assignee_bot_id
     UNION
-    SELECT s.session_id
+    SELECT c.id, c.project_id
     FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
     JOIN submissions s ON s.id = i.submission_id
+    JOIN sessions c ON c.id = s.session_id
     WHERE i.task_id = ?1 AND s.session_sender_id IS NOT NULL
+      AND c.project_id IS t.project_id
     UNION
-    SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
+    SELECT c.id, c.project_id FROM sessions c JOIN tree ON c.parent_id = tree.id
+    WHERE c.project_id IS tree.project_id
 )
 SELECT CAST(id AS INTEGER) AS id FROM tree
 `
@@ -518,21 +533,24 @@ func (q *Queries) ListTaskWaitMonitors(ctx context.Context, taskID string) ([]Mo
 }
 
 const sessionDeliveryTask = `-- name: SessionDeliveryTask :one
-WITH RECURSIVE line(id, parent_id) AS (
-    SELECT c.id, c.parent_id FROM sessions c WHERE c.id = ?1
+WITH RECURSIVE line(id, parent_id, project_id, bot_id) AS (
+    SELECT c.id, c.parent_id, c.project_id, c.bot_id FROM sessions c WHERE c.id = ?1
     UNION ALL
-    SELECT p.id, p.parent_id FROM sessions p JOIN line ON p.id = line.parent_id
+    SELECT p.id, p.parent_id, p.project_id, p.bot_id FROM sessions p JOIN line ON p.id = line.parent_id
+    WHERE p.project_id IS line.project_id
 ), scope AS (
     SELECT t.id AS task_id, 0 AS priority FROM line JOIN tasks t ON t.responsible_session_id = line.id
+    WHERE t.project_id IS line.project_id AND t.assignee_bot_id = line.bot_id
     UNION ALL
     SELECT i.task_id, 1
     FROM line JOIN submissions s ON s.session_id = line.id
     JOIN task_inputs i ON i.submission_id = s.id
     JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
     WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
+      AND t.project_id IS line.project_id
 )
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, t.runner_id, t.cwd FROM scope JOIN tasks t ON t.id = scope.task_id
-ORDER BY scope.priority LIMIT 1
+ORDER BY scope.priority, t.id LIMIT 1
 `
 
 // Delivery starts at the responsible Session or a managed fork in this generation.
@@ -732,7 +750,9 @@ const stopSupersededTaskInputs = `-- name: StopSupersededTaskInputs :execrows
 UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = ?1
 WHERE status = 'pending' AND EXISTS (
     SELECT 1 FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+    JOIN sessions c ON c.id = submissions.session_id
     WHERE i.submission_id = submissions.id AND i.task_id = ?2 AND i.generation < t.generation
+      AND c.project_id IS t.project_id
 )
 `
 
@@ -766,7 +786,9 @@ func (q *Queries) TaskCreationSource(ctx context.Context, taskID string) (string
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, t.runner_id, t.cwd FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-WHERE i.submission_id = ?1 AND t.status = 'in_progress'
+JOIN submissions s ON s.id = i.submission_id
+JOIN sessions c ON c.id = s.session_id
+WHERE i.submission_id = ?1 AND t.status = 'in_progress' AND c.project_id IS t.project_id
 `
 
 func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, error) {
@@ -801,7 +823,7 @@ func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, er
 
 const taskGrantSelection = `-- name: TaskGrantSelection :one
 SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ?1 AND c.bot_id = ?2
+WHERE s.id = ?1 AND c.bot_id = ?2 AND c.project_id IS NULL
 `
 
 type TaskGrantSelectionParams struct {

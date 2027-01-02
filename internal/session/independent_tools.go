@@ -167,6 +167,12 @@ func (s *Service) controlTarget(ctx context.Context, q *sqlc.Queries, caller sql
 		return controlTarget{}, eventScopeError()
 	}
 	if c.ParentID.Valid && c.ParentID.Int64 == caller.ID {
+		if caller.ProjectID != c.ProjectID {
+			return controlTarget{}, ErrNotFound
+		}
+		if _, err := projectContext(ctx, q, c); err != nil {
+			return controlTarget{}, err
+		}
 		return controlTarget{session: c}, nil
 	}
 	if (caller.ChannelKey != MainKey && !isProjectMain(caller)) || caller.BotID != c.BotID || caller.ProjectID != c.ProjectID {

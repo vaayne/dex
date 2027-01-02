@@ -61,20 +61,5 @@ INSERT OR IGNORE INTO question_messages (channel_id, peer, remote_id, question_i
 SELECT question_id FROM question_messages WHERE channel_id = ? AND peer = ? AND remote_id = ?;
 
 -- name: ListBoardQuestions :many
--- Resolve the same responsible ancestor or managed fork as SessionDeliveryTask
--- for all open questions in a single read.
-WITH RECURSIVE line(question_id, id, parent_id) AS (
-    SELECT q.id AS question_id, c.id AS id, c.parent_id FROM questions q JOIN sessions c ON c.id = q.session_id WHERE q.status = 'open'
-    UNION ALL
-    SELECT l.question_id, p.id, p.parent_id FROM sessions p JOIN line l ON p.id = l.parent_id
-), scope AS (
-    SELECT l.question_id, t.id AS task_id, 0 AS priority FROM line l JOIN tasks t ON t.responsible_session_id = l.id
-    UNION ALL
-    SELECT l.question_id, i.task_id, 1 FROM line l JOIN submissions s ON s.session_id = l.id
-    JOIN task_inputs i ON i.submission_id = s.id
-    JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-    WHERE s.session_sender_id IS NOT NULL AND t.responsible_session_id IS NOT NULL
-)
-SELECT sqlc.embed(q), t.number AS task_number, t.title AS task_title FROM questions q
-LEFT JOIN tasks t ON t.id = (SELECT task_id FROM scope WHERE question_id = q.id ORDER BY priority LIMIT 1)
-WHERE q.status = 'open';
+-- Return open questions; Task attribution is resolved via session.ResolveAttributions.
+SELECT * FROM questions WHERE status = 'open' ORDER BY rowid;

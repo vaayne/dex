@@ -366,10 +366,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	if source.ConversationID <= 0 {
 		return nil, nil
 	}
-	if err := b.checkProfile(ctx, Ref{BotID: source.BotID, ID: source.ConversationID}); err != nil {
-		return nil, err
-	}
-	ownerRef, _, _, err := b.dexOARPoolIdentity(ctx, Ref{BotID: source.BotID, ID: source.ConversationID})
+	id, err := b.resolveProfileIdentity(ctx, Ref{BotID: source.BotID, ID: source.ConversationID})
 	if err != nil {
 		return nil, err
 	}
@@ -381,10 +378,9 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 			return nil, nil
 		}
 	}
-	resource, err := b.toolResources(ctx, source)
-	if err != nil {
-		return nil, err
-	}
+	b.mu.Lock()
+	resource := b.resources[id.runtimeKey]
+	b.mu.Unlock()
 	if resource == nil {
 		return nil, nil
 	}
@@ -412,7 +408,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	}
 	var existingToken string
 	if source.ConversationID != 0 {
-		existingToken = b.dexOARBridgeToken(ctx, ownerRef, command, endpoint)
+		existingToken = b.dexOARBridgeToken(ctx, id.ownerRef, command, endpoint)
 	}
 	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, existingToken)
 	if bridge != nil {

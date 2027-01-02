@@ -35,11 +35,11 @@ func checkRunnerPairing(ctx context.Context, q *sqlc.Queries, workdir, provider 
 	return err
 }
 
-func (s *Service) checkCLIWorkdir(ctx context.Context, botID, workdir, provider string, createdAt int64) error {
+func (s *Service) checkCLIWorkdir(ctx context.Context, ref engine.Ref, workdir, provider string, createdAt int64) error {
 	if err := checkRunnerPairing(ctx, s.q, workdir, provider, createdAt); err != nil {
 		return err
 	}
-	if s.engine.RunnerOffline(ctx, botID, workdir) {
+	if s.engine.RunnerOffline(ctx, ref, workdir) {
 		return outbound.ErrOffline
 	}
 	return nil
@@ -74,7 +74,7 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 		}
 		online := s.runnerOnline
 		s.coordinationMu.Unlock()
-		err := s.checkCLIWorkdir(ctx, request.Ref.BotID, target.RunnerID, provider, turn.source.CreatedAt)
+		err := s.checkCLIWorkdir(ctx, request.Ref, target.RunnerID, provider, turn.source.CreatedAt)
 		if err == nil {
 			answer, failure, offline := s.promptCLITurn(ctx, request, turn, stream, anchor)
 			if !offline {
@@ -97,7 +97,7 @@ func (s *Service) runUntilDispatch(ctx context.Context, request engine.CLIReques
 // a crash with no reply can never cause a second dispatch.
 func (s *Service) dispatchCLI(ctx context.Context, request engine.CLIRequest, turn cliTurn) error {
 	workdir, provider := request.Target.RunnerID, turn.pin.RunnerID
-	if s.engine.RunnerOffline(ctx, request.Ref.BotID, workdir) || s.engine.RunnerOffline(ctx, request.Ref.BotID, provider) {
+	if s.engine.RunnerOffline(ctx, request.Ref, workdir) || s.engine.RunnerOffline(ctx, request.Ref, provider) {
 		return outbound.ErrOffline
 	}
 	s.writeMu.Lock()

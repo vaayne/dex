@@ -363,6 +363,7 @@ writes after the backup. Do not run the old binary on the upgraded database.
 ## Subsystems
 
 - [Bots](bots.md): settings, memory, and permanent deletion.
+- [Identity](identity.md): Project, Bot, runtime, and storage-profile resolution.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board and Task access.
 - [Plugins](plugins.md): installable packages with Events and Tools.

@@ -60,14 +60,26 @@ func toolView(a Automation) ToolInfo {
 	return out
 }
 
+func automationRestricted(c engine.TaskContext, conv sqlc.Session) bool {
+	return conv.ProjectID.Valid || conv.BotID != c.BotID
+}
+
+func automationVisible(c engine.TaskContext, conv sqlc.Session, row sqlc.Automation) bool {
+	return !automationRestricted(c, conv) || conv.ProjectID == row.ProjectID
+}
+
 func (s *ToolService) List(ctx context.Context, c engine.TaskContext) ([]ToolInfo, error) {
 	conv, _, err := s.toolCaller(ctx, s.service.q, c)
 	if err != nil {
 		return nil, err
 	}
 	filter := ""
-	if conv.BotID != c.BotID {
-		filter = conv.ProjectID.String
+	if automationRestricted(c, conv) {
+		if conv.ProjectID.Valid {
+			filter = conv.ProjectID.String
+		} else {
+			filter = "none"
+		}
 	}
 	rows, err := s.service.ListAll(ctx, c.BotID, filter)
 	if err != nil {
@@ -86,12 +98,16 @@ func (s *ToolService) Get(ctx context.Context, c engine.TaskContext, id string) 
 	if err != nil {
 		return ToolInfo{}, err
 	}
-	a, err := s.service.Get(ctx, c.BotID, id)
+	row, err := s.service.get(ctx, c.BotID, id)
 	if err != nil {
 		return ToolInfo{}, err
 	}
-	if conv.BotID != c.BotID && conv.ProjectID.String != a.ProjectID {
+	if !automationVisible(c, conv, row) {
 		return ToolInfo{}, ErrNotFound
+	}
+	a, err := s.service.view(ctx, row)
+	if err != nil {
+		return ToolInfo{}, err
 	}
 	runs, err := s.service.Runs(ctx, c.BotID, id, 10)
 	if err != nil {
@@ -272,12 +288,16 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 	if err != nil || replay {
 		return out, err
 	}
-	saved, err := s.service.Get(ctx, c.BotID, p.ID)
+	savedRow, err := s.service.get(ctx, c.BotID, p.ID)
 	if err != nil {
 		return out, err
 	}
-	if conv.BotID != c.BotID && conv.ProjectID.String != saved.ProjectID {
+	if !automationVisible(c, conv, savedRow) {
 		return out, ErrNotFound
+	}
+	saved, err := s.service.view(ctx, savedRow)
+	if err != nil {
+		return out, err
 	}
 	apply := func(svc *Service, base Input, currentRunner string) Input {
 		patch := p
@@ -291,8 +311,15 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 	}
 	in := apply(s.service, saved.Input, saved.RunnerID)
 	resolve := s.prepareWorkdir(ctx, c.BotID, in, sqlc.Automation{Cwd: saved.Cwd, RunnerID: saved.RunnerID})
-	err = s.mutate(ctx, c, "update", func(local *Service, _ sqlc.Session) (any, error) {
-		a, err := local.Get(ctx, c.BotID, p.ID)
+	err = s.mutate(ctx, c, "update", func(local *Service, conv sqlc.Session) (any, error) {
+		row, err := local.get(ctx, c.BotID, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !automationVisible(c, conv, row) {
+			return nil, ErrNotFound
+		}
+		a, err := local.view(ctx, row)
 		if err != nil {
 			return nil, err
 		}
@@ -338,14 +365,24 @@ func (s *ToolService) Run(ctx context.Context, c engine.TaskContext, id string) 
 	// and the input transaction compares the Runner again. The transaction checks
 	// if the Automation exists so a retry of a stored call can still replay.
 	row, preErr := s.service.get(ctx, c.BotID, id)
-	if preErr == nil && conv.BotID != c.BotID && conv.ProjectID != row.ProjectID {
+	if preErr == nil && !automationVisible(c, conv, row) {
 		return out, ErrNotFound
 	}
 	var input session.AutomationInput
 	if preErr == nil {
 		input, preErr = s.service.preflight(ctx, row)
 	}
-	err = s.mutate(ctx, c, "run", func(local *Service, _ sqlc.Session) (any, error) {
+	err = s.mutate(ctx, c, "run", func(local *Service, conv sqlc.Session) (any, error) {
+		latest, getErr := local.get(ctx, c.BotID, id)
+		if getErr != nil {
+			if preErr != nil {
+				return nil, preErr
+			}
+			return nil, getErr
+		}
+		if !automationVisible(c, conv, latest) {
+			return nil, ErrNotFound
+		}
 		if preErr != nil {
 			return nil, preErr
 		}

@@ -167,7 +167,14 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 		if err := session.CheckWorkWrite(ctx, s.q, conv, src); err != nil {
 			return TaskInfo{}, errors.Join(tasksvc.ErrForbidden, err)
 		}
-		prepared, err = s.tasks.PrepareWorkdir(ctx, assignee, *a.Workdir, nil)
+		if !a.Project.Matches(conv.ProjectID) {
+			return TaskInfo{}, tasksvc.ErrForbidden
+		}
+		probeBot := assignee
+		if a.AssigneeBotID == nil {
+			probeBot = conv.BotID
+		}
+		prepared, err = s.tasks.PrepareWorkdir(ctx, probeBot, *a.Workdir, nil)
 		if err != nil {
 			return TaskInfo{}, err
 		}

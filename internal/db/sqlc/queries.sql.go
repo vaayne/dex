@@ -1083,9 +1083,7 @@ SELECT
     c.seen_at,
     e.status AS last_status,
     e.reason AS last_reason,
-    e.settled_at AS last_settled_at,
-    tk.number AS task_number,
-    tk.title AS task_title
+    e.settled_at AS last_settled_at
 FROM sessions c
 JOIN active_profiles b ON b.id = coalesce((SELECT storage_key FROM session_storage b JOIN execution_domains d ON d.id=b.project_id WHERE session_id=c.id AND d.project_id IS c.project_id), c.bot_id)
 LEFT JOIN submissions s ON s.session_id = c.id
@@ -1096,17 +1094,6 @@ LEFT JOIN submissions e ON e.id = (
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-LEFT JOIN tasks tk ON tk.id = coalesce(
-    (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
-       AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
-       AND t.responsible_session_id IS NOT NULL
-     LIMIT 1),
-    (SELECT ts.task_id FROM task_sessions ts
-     WHERE ts.session_id = c.id
-     ORDER BY ts.linked_at DESC, ts.task_id DESC
-     LIMIT 1)
-)
 WHERE c.id = ? AND c.bot_id = ? AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 GROUP BY c.id
 `
@@ -1148,8 +1135,6 @@ type GetSessionDetailsRow struct {
 	LastStatus        sql.NullString `json:"last_status"`
 	LastReason        sql.NullString `json:"last_reason"`
 	LastSettledAt     sql.NullInt64  `json:"last_settled_at"`
-	TaskNumber        sql.NullInt64  `json:"task_number"`
-	TaskTitle         sql.NullString `json:"task_title"`
 }
 
 // The input that ended last decides the unread result.
@@ -1188,8 +1173,6 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 		&i.LastStatus,
 		&i.LastReason,
 		&i.LastSettledAt,
-		&i.TaskNumber,
-		&i.TaskTitle,
 	)
 	return i, err
 }
@@ -1580,7 +1563,7 @@ last_settled AS (
     )
     WHERE rn = 1
 )
-SELECT c.id, c.bot_id, c.channel_key,
+SELECT c.id, c.bot_id, c.project_id, c.channel_key,
     CAST(coalesce((SELECT pr.name FROM projects pr WHERE pr.main_session_id = c.id), c.title) AS TEXT) AS title, c.parent_id, c.execution_id, c.seen_at,
     c.runner_id, CAST(coalesce((SELECT json_extract(pr.workdir, '$.runnerId') FROM projects pr WHERE pr.id = c.project_id), '') AS TEXT) AS project_runner_id,
     CAST(p.session_id IS NOT NULL AS INTEGER) AS busy,
@@ -1606,6 +1589,7 @@ ORDER BY b.created_at, b.id, c.channel_key = 'main' DESC, updated_at DESC, c.id 
 type ListBoardSessionsRow struct {
 	ID              int64          `json:"id"`
 	BotID           string         `json:"bot_id"`
+	ProjectID       sql.NullString `json:"project_id"`
 	ChannelKey      string         `json:"channel_key"`
 	Title           string         `json:"title"`
 	ParentID        sql.NullInt64  `json:"parent_id"`
@@ -1636,6 +1620,7 @@ func (q *Queries) ListBoardSessions(ctx context.Context) ([]ListBoardSessionsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.BotID,
+			&i.ProjectID,
 			&i.ChannelKey,
 			&i.Title,
 			&i.ParentID,
@@ -2161,9 +2146,7 @@ SELECT
     e.source AS last_source,
     e.status AS last_status,
     e.reason AS last_reason,
-    e.settled_at AS last_settled_at,
-    tk.number AS task_number,
-    tk.title AS task_title
+    e.settled_at AS last_settled_at
 FROM target_sessions ts
 JOIN sessions c ON c.id = ts.id
 JOIN active_profiles a ON a.id = coalesce((SELECT storage_key FROM session_storage b JOIN execution_domains d ON d.id=b.project_id WHERE session_id=c.id AND d.project_id IS c.project_id), c.bot_id)
@@ -2171,17 +2154,6 @@ LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN pending b ON b.session_id = c.id
 LEFT JOIN last_settled e ON e.session_id = c.id
-LEFT JOIN tasks tk ON tk.id = coalesce(
-    (SELECT t.id FROM tasks t
-     WHERE t.responsible_session_id = c.id
-       AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
-       AND t.responsible_session_id IS NOT NULL
-     LIMIT 1),
-    (SELECT ts.task_id FROM task_sessions ts
-     WHERE ts.session_id = c.id
-     ORDER BY ts.linked_at DESC, ts.task_id DESC
-     LIMIT 1)
-)
 WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
@@ -2227,8 +2199,6 @@ type ListSessionSummariesRow struct {
 	LastStatus        sql.NullString `json:"last_status"`
 	LastReason        sql.NullString `json:"last_reason"`
 	LastSettledAt     sql.NullInt64  `json:"last_settled_at"`
-	TaskNumber        sql.NullInt64  `json:"task_number"`
-	TaskTitle         sql.NullString `json:"task_title"`
 }
 
 // The sessions of one bot and its cross-Bot children, or all Work sessions.
@@ -2274,8 +2244,6 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, arg ListSessionSumma
 			&i.LastStatus,
 			&i.LastReason,
 			&i.LastSettledAt,
-			&i.TaskNumber,
-			&i.TaskTitle,
 		); err != nil {
 			return nil, err
 		}

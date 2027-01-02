@@ -62,18 +62,24 @@ SELECT task_id FROM task_inputs WHERE submission_id = ?;
 
 -- name: ListTaskQuestions :many
 SELECT q.* FROM questions q
+JOIN sessions c ON c.id = q.session_id
 JOIN task_inputs i ON i.submission_id = q.source_submission_id
+JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = q.source_submission_id
-WHERE i.task_id = @task_id AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
+WHERE i.task_id = @task_id AND c.project_id IS t.project_id
     AND q.status = 'open' AND s.status = 'done'
 ORDER BY q.rowid;
 
 -- name: ConsumeTaskQuestion :execrows
 UPDATE questions SET status = 'consumed', settled_at = @now
-WHERE id = @id AND status = 'open' AND action IS NULL
-  AND source_submission_id IN (
-    SELECT submission_id FROM task_inputs
-    WHERE task_id = @task_id AND generation = @generation
+WHERE questions.id = @id AND questions.status = 'open' AND questions.action IS NULL
+  AND EXISTS (
+    SELECT 1 FROM task_inputs i
+    JOIN tasks t ON t.id = i.task_id
+    JOIN sessions c ON c.id = questions.session_id
+    WHERE i.submission_id = questions.source_submission_id
+      AND i.task_id = @task_id AND i.generation = @generation
+      AND c.project_id IS t.project_id
   );
 
 -- name: TaskForQuestion :one

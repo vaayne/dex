@@ -277,9 +277,11 @@ func (h *dexOARHandle) close(ctx context.Context) error {
 // SteerDexOARInput stages any attachments and sends a mid-turn steering input
 // to the active dex-oar handle matching input.Model.Provider.
 func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexoar.ControlOutcome, error) {
-	if err := a.checkRef(ctx, ref); err != nil {
+	id, err := a.resolveBusinessIdentity(ctx, ref)
+	if err != nil {
 		return dexoar.ControlOutcome{}, err
 	}
+	ref = id.ownerRef
 	pool := a.dexOARPool()
 	h, err := pool.steerTarget(ref)
 	if err != nil {
@@ -296,11 +298,7 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 	if len(input.Attachments) == 0 {
 		text = inputText(input, "")
 	} else {
-		key, err := a.executionKey(ctx, ref)
-		if err != nil {
-			return dexoar.ControlOutcome{}, err
-		}
-		envs := a.environments(key)
+		envs := a.environments(id.runtimeKey)
 		if envs == nil {
 			return dexoar.ControlOutcome{}, ErrClosed
 		}
@@ -404,10 +402,11 @@ func (a *Bots) RecordCLICompaction(ctx context.Context, ref Ref, requestID strin
 
 // StopDexOARTask stops one background task within an open dex-oar session handle.
 func (a *Bots) StopDexOARTask(ctx context.Context, ref Ref, taskID string) (dexoar.ControlOutcome, error) {
-	if err := a.checkRef(ctx, ref); err != nil {
+	id, err := a.resolveBusinessIdentity(ctx, ref)
+	if err != nil {
 		return dexoar.ControlOutcome{}, err
 	}
-	h, _, ok := a.dexOARPool().lookup(ref)
+	h, _, ok := a.dexOARPool().lookup(id.ownerRef)
 	if !ok {
 		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
 	}
@@ -477,10 +476,14 @@ func redactCompactOutcome(outcome dexoar.ControlOutcome, ids ...string) dexoar.C
 
 // CompactDexOAR runs capability-gated manual compaction on a warm or resumed dex-oar session.
 func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, providerID string) (dexoar.ControlOutcome, error) {
+	var identity conversationIdentity
 	if ref.ID != 0 {
-		if err := a.checkRef(ctx, ref); err != nil {
+		id, err := a.resolveBusinessIdentity(ctx, ref)
+		if err != nil {
 			return dexoar.ControlOutcome{}, err
 		}
+		identity = id
+		ref = id.ownerRef
 	}
 	caps, err := a.Catalog.oarCapabilities(ctx, b, providerID)
 	if err != nil {
@@ -532,20 +535,24 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 					// Close behind the slot closing barrier so finishCompact waits for
 					// the late writer cleanup before releasing slot waiters.
 					pool.completeColdCompactOpen(ctx, ref, slot, &dexOARHandle{
-						handleID: openParams.HandleID,
-						api:      api,
-						conn:     conn,
-						fp:       dexOARFingerprint{externalID: b.ExternalID},
+						handleID:     openParams.HandleID,
+						runtimeKey:   identity.runtimeKey,
+						profileBotID: identity.profile,
+						api:          api,
+						conn:         conn,
+						fp:           dexOARFingerprint{externalID: b.ExternalID},
 					})
 				}
 				return dexoar.ControlOutcome{}, compactDexOARError(err, remote, b.ExternalID)
 			}
 			h = &dexOARHandle{
-				handleID:   res.HandleID,
-				sessionID:  res.SessionID,
-				api:        api,
-				conn:       conn,
-				openedCaps: res.Capabilities,
+				handleID:     res.HandleID,
+				runtimeKey:   identity.runtimeKey,
+				profileBotID: identity.profile,
+				sessionID:    res.SessionID,
+				api:          api,
+				conn:         conn,
+				openedCaps:   res.Capabilities,
 				fp: dexOARFingerprint{
 					providerID: providerID,
 					runnerID:   runnerID,
@@ -637,14 +644,15 @@ func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, erro
 	if ref.ID == 0 {
 		return CLIRuntimeInfo{}, nil
 	}
-	if err := a.checkRef(ctx, ref); err != nil {
+	id, err := a.resolveBusinessIdentity(ctx, ref)
+	if err != nil {
 		return CLIRuntimeInfo{}, err
 	}
 	pool := a.existingDexOARPool()
 	if pool == nil {
 		return CLIRuntimeInfo{}, nil
 	}
-	h, active, ok := pool.lookup(ref)
+	h, active, ok := pool.lookup(id.ownerRef)
 	if !ok {
 		return CLIRuntimeInfo{}, nil
 	}

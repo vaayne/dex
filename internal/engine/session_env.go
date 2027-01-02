@@ -323,30 +323,34 @@ func (e *environments) close(ctx context.Context) error {
 // a temporary lease for the default when the bot is not open. Explicit browsing opens the
 // bot (and loads its configured MCP servers) so subsequent operations use the
 // same lease.
-func (a *Bots) withRunner(ctx context.Context, botID, runnerID string, fn func(runner.Handle) error) error {
-	if !botIDPattern.MatchString(botID) {
+func (a *Bots) withRunner(ctx context.Context, runtimeKey, runnerID string, fn func(runner.Handle) error) error {
+	if !botIDPattern.MatchString(runtimeKey) {
 		return ErrInvalidInput
 	}
-	if err := a.begin(botID); err != nil {
+	profile, err := a.resolveStorage(ctx, runtimeKey)
+	if err != nil {
 		return err
 	}
-	defer a.end(botID)
-	if a.environments(botID) == nil && runnerID != "" {
-		if _, err := a.config.ExecEnv.Stamp(ctx, botID, runnerID); err != nil {
+	if err := a.begin(runtimeKey); err != nil {
+		return err
+	}
+	defer a.end(runtimeKey)
+	if a.environments(runtimeKey) == nil && runnerID != "" {
+		if _, err := a.config.ExecEnv.Stamp(ctx, profile, runnerID); err != nil {
 			return err
 		}
-		if _, err := a.harness(ctx, botID); err != nil {
+		if _, err := a.harness(ctx, runtimeKey); err != nil {
 			return err
 		}
 	}
-	if envs := a.environments(botID); envs != nil {
+	if envs := a.environments(runtimeKey); envs != nil {
 		s, err := envs.byID(ctx, runnerID)
 		if err != nil {
 			return err
 		}
 		return fn(s.Handle)
 	}
-	h, err := a.config.ExecEnv.Open(ctx, botID, runnerID)
+	h, err := a.config.ExecEnv.Open(ctx, profile, runnerID)
 	if err != nil {
 		return err
 	}

@@ -30,9 +30,10 @@ type workRead struct {
 }
 
 type workSnapshot struct {
-	sessions []session.Session
-	tasks    []sqlc.ListWorkTasksRow
-	board    *api.BoardAttention
+	sessions      []session.Session
+	boardSessions []session.Session
+	tasks         []sqlc.ListWorkTasksRow
+	board         *api.BoardAttention
 }
 
 func (h *handler) workSnapshot(ctx context.Context) (*workSnapshot, error) {
@@ -64,7 +65,7 @@ func (h *handler) readWorkSnapshot(ctx context.Context) (*workSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &workSnapshot{sessions: sessions, tasks: boardSnap.tasks, board: boardSnap.attention}, nil
+	return &workSnapshot{sessions: sessions, boardSessions: boardSnap.sessions, tasks: boardSnap.tasks, board: boardSnap.attention}, nil
 }
 
 func (h *handler) MarkWorkSeen(ctx context.Context, req api.MarkWorkSeenRequestObject) (api.MarkWorkSeenResponseObject, error) {
@@ -111,9 +112,12 @@ func deliveryTasks(tasks []sqlc.ListWorkTasksRow) map[int64]int {
 		if t.DeliveryID == 0 {
 			continue
 		}
-		if _, ok := delivery[t.DeliveryID]; !ok || t.ResponsibleSessionID.Valid {
-			delivery[t.DeliveryID] = i
+		// Keep the first recorded task; a later row never replaces an earlier
+		// or active delivery association.
+		if _, ok := delivery[t.DeliveryID]; ok {
+			continue
 		}
+		delivery[t.DeliveryID] = i
 	}
 	return delivery
 }
@@ -142,23 +146,13 @@ func workTaskState(t sqlc.ListWorkTasksRow) (api.TaskWorkState, int64, int64) {
 	}
 }
 
-func workTaskOwnerID(t sqlc.ListWorkTasksRow) string {
-	if t.ProjectID.Valid {
-		return "coordinator"
-	}
-	if t.OwnerBotID.Valid {
-		return t.OwnerBotID.String
-	}
-	return t.AssigneeBotID
-}
-
 func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessionsRequestObject) (api.ListWorkSessionsResponseObject, error) {
 	p := req.Params
 	snap, err := h.workSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	sessions, tasks, board := snap.sessions, snap.tasks, snap.board
+	sessions, boardSessions, tasks, board := snap.sessions, snap.boardSessions, snap.tasks, snap.board
 	term := strings.ToLower(strings.TrimSpace(deref(p.Q)))
 	pins := map[string]bool{}
 	for key := range strings.SplitSeq(deref(p.Pins), ",") {
@@ -195,7 +189,7 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		byKey[key] = i
 		botNames[t.AssigneeBotID] = t.BotName
 		ws, attentionAt, activeAt := workTaskState(t)
-		ownerBotID := workTaskOwnerID(t)
+		ownerBotID := task.ResolveOwnership(t.ProjectID, t.OwnerBotID, t.AssigneeBotID).OwnerBotID
 		wt := &api.WorkTask{
 			ProjectId:     optional(t.ProjectID.String),
 			OwnerBotId:    new(ownerBotID),
@@ -238,17 +232,7 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		if owner == "" {
 			continue
 		}
-		var parentTaskKey string
-		var isDelivery bool
-		if idx, joined := delivery[s.Id]; joined && tasks[idx].AssigneeBotID == owner {
-			parentTaskKey = task.FormatKey(tasks[idx].Number)
-			isDelivery = true
-		} else if s.TaskKey != nil {
-			if idx, ok := byKey[*s.TaskKey]; ok {
-				parentTaskKey = *s.TaskKey
-				isDelivery = tasks[idx].DeliveryID == s.Id
-			}
-		}
+		parentTaskKey, isDelivery := workSessionTaskLink(source, s, delivery, tasks, byKey)
 		// A dedicated Automation session is represented by its run. A session
 		// reused for ordinary chat or linked to a Task still stays visible.
 		if parentTaskKey == "" && source.AutomationID != "" && !source.HasOwnerMessage && s.Activity.State != api.SessionActivityStateAttention {
@@ -284,6 +268,9 @@ func (h *handler) ListWorkSessions(ctx context.Context, req api.ListWorkSessions
 		mainItem := workItem{attentionAt: cmp.Or(workValue(main.Since), int64(1))}
 		mainItem.Key, mainItem.BotId, mainItem.Session = fmt.Sprintf("%s:%d", main.BotId, main.Id), main.BotId, &s
 		add(mainItem)
+	}
+	for _, item := range projectMainQuestions(boardSessions) {
+		add(item)
 	}
 	groupWork(&page, items, workOptions{
 		pins:       pins,
@@ -590,6 +577,57 @@ func groupWork(page *api.WorkPage, items []workItem, opts workOptions) {
 			page.Unread = append(page.Unread, api.WorkUnread{BotId: item.BotId, Id: item.Session.Id, SeenAt: item.unreadAt})
 		}
 	}
+}
+
+// workSessionTaskLink resolves the Task association from the validated Attribution.
+// A conflicting root never falls back to raw parent, TaskKey, or historical delivery links.
+func workSessionTaskLink(source session.Session, item *api.Session, delivery map[int64]int, tasks []sqlc.ListWorkTasksRow, byKey map[string]int) (string, bool) {
+	attr := source.Attribution
+	if attr.Conflict {
+		item.ParentId, item.ParentBotId, item.ParentBotName = nil, nil, nil
+		item.TaskKey, item.TaskTitle = nil, nil
+		return "", false
+	}
+	if attr.TaskKey != "" {
+		idx, ok := byKey[attr.TaskKey]
+		if !ok {
+			return "", false
+		}
+		return attr.TaskKey, tasks[idx].DeliveryID == item.Id
+	}
+	if idx, ok := delivery[item.Id]; ok && tasks[idx].AssigneeBotID == source.BotID {
+		return task.FormatKey(tasks[idx].Number), true
+	}
+	if attr.SessionID == 0 && item.TaskKey != nil {
+		if idx, ok := byKey[*item.TaskKey]; ok {
+			return *item.TaskKey, tasks[idx].DeliveryID == item.Id
+		}
+	}
+	return "", false
+}
+
+// projectMainQuestions adds open questions asked by Project Main Sessions.
+// Their Work root carries the ProjectID so Project filters stay accurate.
+func projectMainQuestions(sessions []session.Session) []workItem {
+	items := make([]workItem, 0)
+	for _, c := range sessions {
+		if c.Question == nil || c.Question.Status != "open" || c.ChannelKey == session.MainKey || !c.Attribution.IsProjectMain {
+			continue
+		}
+		s := sessionView(c)
+		s.Activity = &api.SessionActivity{State: api.SessionActivityStateAttention, Since: new(c.Question.CreatedAt)}
+		at := cmp.Or(c.Question.CreatedAt, c.UpdatedAt, int64(1))
+		item := workItem{
+			Key:         fmt.Sprintf("%s:%d", c.BotID, c.ID),
+			BotId:       c.BotID,
+			UpdatedAt:   at,
+			Session:     &s,
+			attentionAt: at,
+			endedAt:     at,
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 func workValue[T any](value *T) T {

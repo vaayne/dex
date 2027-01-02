@@ -223,8 +223,9 @@ task_deliveries AS (
       row_number() OVER (PARTITION BY i.task_id, c.bot_id ORDER BY i.generation DESC, s.created_at DESC) AS rn
     FROM submissions s
     CROSS JOIN task_inputs i ON i.submission_id = s.id
+    JOIN tasks t ON t.id = i.task_id
     JOIN sessions c ON c.id = s.session_id
-    WHERE s.source = 'task'
+    WHERE s.source = 'task' AND c.parent_id IS NULL AND c.project_id IS t.project_id
   )
   WHERE rn = 1
 )
@@ -243,7 +244,7 @@ SELECT t.project_id, t.number, t.title, t.status, t.assignee_bot_id, t.owner_bot
         AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
     ORDER BY e.seq DESC LIMIT 1
   ), 0) ELSE 0 END AS INTEGER) AS review_at,
-  CAST(coalesce(t.responsible_session_id, td.session_id, 0) AS INTEGER) AS delivery_id,
+  CAST(coalesce(rs.id, td.session_id, 0) AS INTEGER) AS delivery_id,
   -- Match Work.State: live inputs and processes precede attention, then blockers.
   CAST(t.status = 'in_progress' AND (
     NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.task_id=t.id AND i.generation=t.generation)
@@ -257,6 +258,7 @@ JOIN bots a ON a.id = t.assignee_bot_id
 LEFT JOIN pending_inputs pi ON pi.task_id = t.id AND pi.generation = t.generation
 LEFT JOIN active_monitors am ON am.task_id = t.id AND am.generation = t.generation
 LEFT JOIN open_questions oq ON oq.task_id = t.id AND oq.generation = t.generation
+LEFT JOIN sessions rs ON rs.id = t.responsible_session_id AND rs.project_id IS t.project_id AND rs.bot_id = t.assignee_bot_id
 LEFT JOIN task_deliveries td ON td.task_id = t.id AND td.bot_id = t.assignee_bot_id
 WHERE (CAST(?1 AS INTEGER) = 0 OR t.status IN ('in_progress','in_review'))
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)

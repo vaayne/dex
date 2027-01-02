@@ -76,6 +76,8 @@ type Session struct {
 	ForkedFrom *Origin
 	// TaskKey and TaskTitle identify the Task currently or most recently associated with this Session.
 	TaskKey, TaskTitle string
+	// Attribution carries the validated grouping root and conflict status resolved by ResolveAttributions.
+	Attribution Attribution
 }
 
 // Settings are the settings that one session overrides. An empty field follows the bot's setting.
@@ -868,6 +870,7 @@ func (s *Service) list(ctx context.Context, botID string, work bool) ([]Session,
 		}
 	}
 	sessions := make([]Session, 0, len(rows))
+	ids := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		if isolatedEventSession(r.ChannelKey) {
 			continue
@@ -885,12 +888,33 @@ func (s *Service) list(ctx context.Context, botID string, work bool) ([]Session,
 			item.BotID, item.BotName = r.BotID, r.BotName
 		}
 		item.ParentBotID, item.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
-		if r.TaskNumber.Valid {
-			item.TaskKey, item.TaskTitle = tasksvc.FormatKey(r.TaskNumber.Int64), r.TaskTitle.String
-		}
 		sessions = append(sessions, item)
+		ids = append(ids, r.ID)
+	}
+	attrs, err := s.ResolveAttributions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range sessions {
+		applySessionAttribution(&sessions[i], attrs[sessions[i].ID])
 	}
 	return sessions, nil
+}
+
+func applySessionAttribution(item *Session, attr Attribution) {
+	item.Attribution = attr
+	if attr.SessionID == 0 {
+		return
+	}
+	item.ParentID = attr.EffectiveParentID
+	if attr.EffectiveParentID == 0 {
+		item.ParentBotID, item.ParentBotName = "", ""
+	}
+	if attr.Conflict {
+		item.TaskKey, item.TaskTitle = "", ""
+		return
+	}
+	item.TaskKey, item.TaskTitle = attr.TaskKey, attr.TaskTitle
 }
 
 // otherBot returns the bot of a parent when it is not the bot that was asked for.
@@ -942,8 +966,10 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
-	if r.TaskNumber.Valid {
-		c.TaskKey, c.TaskTitle = tasksvc.FormatKey(r.TaskNumber.Int64), r.TaskTitle.String
+	if attr, ok, err := s.ResolveAttribution(ctx, id); err != nil {
+		return Session{}, err
+	} else if ok {
+		applySessionAttribution(&c, attr)
 	}
 	return c, nil
 }
@@ -1134,9 +1160,9 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 		}
 		var runnerErr error
 		if input.CLI {
-			runnerErr = s.checkCLIWorkdir(ctx, p.BotID, options.RunnerID, options.CLIRunnerID, current.CreatedAt)
+			runnerErr = s.checkCLIWorkdir(ctx, ref, options.RunnerID, options.CLIRunnerID, current.CreatedAt)
 			if runnerErr == nil && !providersChecked {
-				runnerErr = s.checkCLIProviders(ctx, p.BotID, options, current.CreatedAt)
+				runnerErr = s.checkCLIProviders(ctx, ref, options, current.CreatedAt)
 				providersChecked = runnerErr == nil
 			}
 		} else if options.RunnerID != runner.LocalID {
@@ -1151,7 +1177,7 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 				return err
 			case changedAt > current.CreatedAt:
 				return errRunnerPairingChanged
-			case s.engine.RunnerOffline(ctx, p.BotID, options.RunnerID):
+			case s.engine.RunnerOffline(ctx, ref, options.RunnerID):
 				runnerErr = outbound.ErrOffline
 			}
 		}
