@@ -66,7 +66,7 @@ Acceptance and delivery use separate checks:
   Owner Main can set `done`. Cancellation keeps the existing write contract
   where an authenticated Session in the same Project (including a delivery
   Session canceling its own Task) or the Owner may cancel an open Task
-  (`TestUserTaskDeliverySessionCanCancelItsOwnTask`). A manager cannot combine
+  (`TestUserAssigneeCancelsAndReopensItsTask`). A manager cannot combine
   reassignment with a review or closeout decision.
 - Workdir updates require an Owner, the Task Owner Main, or the current bound
   responsible delivery Session. The active responsible Session must match
