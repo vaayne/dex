@@ -26,6 +26,9 @@ type ActiveProfile struct {
 	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 	ThinkingLevel             string         `json:"thinking_level"`
 	Avatar                    string         `json:"avatar"`
+	TemplateID                string         `json:"template_id"`
+	TemplateVersion           int64          `json:"template_version"`
+	TemplateHash              string         `json:"template_hash"`
 }
 
 type Automation struct {
@@ -86,6 +89,9 @@ type Bot struct {
 	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 	ThinkingLevel             string         `json:"thinking_level"`
 	Avatar                    string         `json:"avatar"`
+	TemplateID                string         `json:"template_id"`
+	TemplateVersion           int64          `json:"template_version"`
+	TemplateHash              string         `json:"template_hash"`
 }
 
 type BotAvatar struct {
@@ -425,6 +431,9 @@ type ExecutionProfile struct {
 	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 	ThinkingLevel             string         `json:"thinking_level"`
 	Avatar                    string         `json:"avatar"`
+	TemplateID                string         `json:"template_id"`
+	TemplateVersion           int64          `json:"template_version"`
+	TemplateHash              string         `json:"template_hash"`
 }
 
 type FeishuSetting struct {
@@ -735,22 +744,23 @@ type RuntimeVault struct {
 }
 
 type Session struct {
-	ID            int64          `json:"id"`
-	BotID         string         `json:"bot_id"`
-	ChannelKey    string         `json:"channel_key"`
-	ExecutionID   sql.NullInt64  `json:"execution_id"`
-	CreatedAt     int64          `json:"created_at"`
-	Title         string         `json:"title"`
-	ModelProvider string         `json:"model_provider"`
-	ModelID       string         `json:"model_id"`
-	ThinkingLevel string         `json:"thinking_level"`
-	AbortPending  int64          `json:"abort_pending"`
-	Cwd           string         `json:"cwd"`
-	ForkedFrom    sql.NullInt64  `json:"forked_from"`
-	ParentID      sql.NullInt64  `json:"parent_id"`
-	RunnerID      string         `json:"runner_id"`
-	SeenAt        int64          `json:"seen_at"`
-	ProjectID     sql.NullString `json:"project_id"`
+	ID              int64          `json:"id"`
+	BotID           string         `json:"bot_id"`
+	ChannelKey      string         `json:"channel_key"`
+	ExecutionID     sql.NullInt64  `json:"execution_id"`
+	CreatedAt       int64          `json:"created_at"`
+	Title           string         `json:"title"`
+	ModelProvider   string         `json:"model_provider"`
+	ModelID         string         `json:"model_id"`
+	ThinkingLevel   string         `json:"thinking_level"`
+	AbortPending    int64          `json:"abort_pending"`
+	Cwd             string         `json:"cwd"`
+	ForkedFrom      sql.NullInt64  `json:"forked_from"`
+	ParentID        sql.NullInt64  `json:"parent_id"`
+	RunnerID        string         `json:"runner_id"`
+	SeenAt          int64          `json:"seen_at"`
+	ProjectID       sql.NullString `json:"project_id"`
+	WorkdirExplicit int64          `json:"workdir_explicit"`
 }
 
 type SessionAction struct {
@@ -849,6 +859,8 @@ type Task struct {
 	AcceptanceResult     string         `json:"acceptance_result"`
 	ProjectID            sql.NullString `json:"project_id"`
 	OwnerBotID           sql.NullString `json:"owner_bot_id"`
+	RunnerID             string         `json:"runner_id"`
+	Cwd                  string         `json:"cwd"`
 }
 
 type TaskEntry struct {

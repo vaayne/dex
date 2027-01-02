@@ -97,7 +97,7 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, CAST(EXISTS (SELECT 1 FROM task_inputs i
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, t.runner_id, t.cwd, CAST(EXISTS (SELECT 1 FROM task_inputs i
   WHERE i.task_id = t.id AND i.generation = t.generation) AS INTEGER) AS has_inputs
 FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
@@ -169,6 +169,8 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.Task.AcceptanceResult,
 			&i.Task.ProjectID,
 			&i.Task.OwnerBotID,
+			&i.Task.RunnerID,
+			&i.Task.Cwd,
 			&i.HasInputs,
 		); err != nil {
 			return nil, err
@@ -358,7 +360,7 @@ func (q *Queries) PlanQuestionClosed(ctx context.Context, arg PlanQuestionClosed
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
 UPDATE tasks SET assignee_bot_id = ?1,
   owner_bot_id = CASE WHEN project_id IS NULL THEN coalesce(owner_bot_id, assignee_bot_id) END
-WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
+WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id, runner_id, cwd
 `
 
 type UpdateTaskRolesParams struct {
@@ -390,6 +392,8 @@ func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams
 		&i.AcceptanceResult,
 		&i.ProjectID,
 		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
 	)
 	return i, err
 }

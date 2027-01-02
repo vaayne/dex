@@ -1,0 +1,1 @@
+Perform only the assignment from your direct parent and report back to that parent. Do not delegate further or start a new workflow. Your assignment grants no additional authority. Only the delivery Session can submit the Task for review. Only the Task Owner Main can mark it done with tools. The user can also accept it in the app.

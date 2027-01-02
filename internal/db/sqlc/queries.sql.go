@@ -84,6 +84,24 @@ func (q *Queries) CountPendingSession(ctx context.Context, sessionID int64) (int
 	return count, err
 }
 
+const countPendingSessionExcluding = `-- name: CountPendingSessionExcluding :one
+SELECT count(*) FROM submissions
+WHERE session_id = ?1 AND status = 'pending'
+  AND id NOT IN (SELECT value FROM json_each(?2))
+`
+
+type CountPendingSessionExcludingParams struct {
+	SessionID  int64 `json:"session_id"`
+	ExcludeIds any   `json:"exclude_ids"`
+}
+
+func (q *Queries) CountPendingSessionExcluding(ctx context.Context, arg CountPendingSessionExcludingParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingSessionExcluding, arg.SessionID, arg.ExcludeIds)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countQueuedSession = `-- name: CountQueuedSession :one
 SELECT count(*) FROM submissions WHERE session_id = ? AND status = 'pending' AND admitted_at IS NULL
 `
@@ -189,9 +207,9 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 }
 
 const createBot = `-- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, created_at, template_id, template_version, template_hash)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar, template_id, template_version, template_hash
 `
 
 type CreateBotParams struct {
@@ -205,6 +223,9 @@ type CreateBotParams struct {
 	Instructions     string `json:"instructions"`
 	Avatar           string `json:"avatar"`
 	CreatedAt        int64  `json:"created_at"`
+	TemplateID       string `json:"template_id"`
+	TemplateVersion  int64  `json:"template_version"`
+	TemplateHash     string `json:"template_hash"`
 }
 
 func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, error) {
@@ -219,6 +240,9 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		arg.Instructions,
 		arg.Avatar,
 		arg.CreatedAt,
+		arg.TemplateID,
+		arg.TemplateVersion,
+		arg.TemplateHash,
 	)
 	var i Bot
 	err := row.Scan(
@@ -234,6 +258,9 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.PrimaryNotificationTarget,
 		&i.ThinkingLevel,
 		&i.Avatar,
+		&i.TemplateID,
+		&i.TemplateVersion,
+		&i.TemplateHash,
 	)
 	return i, err
 }
@@ -253,6 +280,55 @@ type CreateBotIfMissingParams struct {
 func (q *Queries) CreateBotIfMissing(ctx context.Context, arg CreateBotIfMissingParams) error {
 	_, err := q.db.ExecContext(ctx, createBotIfMissing, arg.ID, arg.Name, arg.CreatedAt)
 	return err
+}
+
+const createDeliverySession = `-- name: CreateDeliverySession :one
+INSERT INTO sessions (id, bot_id, channel_key, title, runner_id, cwd, created_at, project_id)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit
+`
+
+type CreateDeliverySessionParams struct {
+	BotID      string         `json:"bot_id"`
+	ChannelKey string         `json:"channel_key"`
+	Title      string         `json:"title"`
+	RunnerID   string         `json:"runner_id"`
+	Cwd        string         `json:"cwd"`
+	CreatedAt  int64          `json:"created_at"`
+	ProjectID  sql.NullString `json:"project_id"`
+}
+
+func (q *Queries) CreateDeliverySession(ctx context.Context, arg CreateDeliverySessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, createDeliverySession,
+		arg.BotID,
+		arg.ChannelKey,
+		arg.Title,
+		arg.RunnerID,
+		arg.Cwd,
+		arg.CreatedAt,
+		arg.ProjectID,
+	)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+		&i.ProjectID,
+		&i.WorkdirExplicit,
+	)
+	return i, err
 }
 
 const createDream = `-- name: CreateDream :exec
@@ -280,25 +356,26 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 }
 
 const createRelatedSession = `-- name: CreateRelatedSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at, project_id)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at, project_id, workdir_explicit)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit
 `
 
 type CreateRelatedSessionParams struct {
-	BotID         string         `json:"bot_id"`
-	ChannelKey    string         `json:"channel_key"`
-	Title         string         `json:"title"`
-	ModelProvider string         `json:"model_provider"`
-	ModelID       string         `json:"model_id"`
-	ThinkingLevel string         `json:"thinking_level"`
-	Cwd           string         `json:"cwd"`
-	RunnerID      string         `json:"runner_id"`
-	ExecutionID   sql.NullInt64  `json:"execution_id"`
-	ForkedFrom    sql.NullInt64  `json:"forked_from"`
-	ParentID      sql.NullInt64  `json:"parent_id"`
-	CreatedAt     int64          `json:"created_at"`
-	ProjectID     sql.NullString `json:"project_id"`
+	BotID           string         `json:"bot_id"`
+	ChannelKey      string         `json:"channel_key"`
+	Title           string         `json:"title"`
+	ModelProvider   string         `json:"model_provider"`
+	ModelID         string         `json:"model_id"`
+	ThinkingLevel   string         `json:"thinking_level"`
+	Cwd             string         `json:"cwd"`
+	RunnerID        string         `json:"runner_id"`
+	ExecutionID     sql.NullInt64  `json:"execution_id"`
+	ForkedFrom      sql.NullInt64  `json:"forked_from"`
+	ParentID        sql.NullInt64  `json:"parent_id"`
+	CreatedAt       int64          `json:"created_at"`
+	ProjectID       sql.NullString `json:"project_id"`
+	WorkdirExplicit int64          `json:"workdir_explicit"`
 }
 
 // A child has a parent; a fork has forked_from and keeps the parent of its source.
@@ -318,6 +395,7 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		arg.ParentID,
 		arg.CreatedAt,
 		arg.ProjectID,
+		arg.WorkdirExplicit,
 	)
 	var i Session
 	err := row.Scan(
@@ -337,6 +415,7 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
@@ -487,7 +566,7 @@ VALUES (
     '', ?4, ?2
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit
 `
 
 type EnsureEmptySessionParams struct {
@@ -523,6 +602,7 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
@@ -531,7 +611,7 @@ const ensureSession = `-- name: EnsureSession :one
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at, project_id)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit
 `
 
 type EnsureSessionParams struct {
@@ -575,6 +655,7 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
@@ -695,7 +776,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar, template_id, template_version, template_hash FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -714,6 +795,9 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.PrimaryNotificationTarget,
 		&i.ThinkingLevel,
 		&i.Avatar,
+		&i.TemplateID,
+		&i.TemplateVersion,
+		&i.TemplateHash,
 	)
 	return i, err
 }
@@ -735,7 +819,7 @@ func (q *Queries) GetBotAvatarImage(ctx context.Context, botID string) (GetBotAv
 }
 
 const getLatestAutomationSession = `-- name: GetLatestAutomationSession :one
-SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id FROM automation_runs r
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id, c.workdir_explicit FROM automation_runs r
 JOIN sessions c ON c.id = r.session_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
@@ -763,6 +847,7 @@ func (q *Queries) GetLatestAutomationSession(ctx context.Context, automationID s
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
@@ -899,7 +984,7 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -922,12 +1007,13 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE bot_id = ? AND channel_key = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit FROM sessions WHERE bot_id = ? AND channel_key = ?
 `
 
 type GetSessionByKeyParams struct {
@@ -955,6 +1041,7 @@ func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
@@ -1370,7 +1457,7 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id, workdir_explicit FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
@@ -1399,6 +1486,7 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 			&i.RunnerID,
 			&i.SeenAt,
 			&i.ProjectID,
+			&i.WorkdirExplicit,
 		); err != nil {
 			return nil, err
 		}
@@ -1605,7 +1693,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar, template_id, template_version, template_hash FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1631,6 +1719,9 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.PrimaryNotificationTarget,
 			&i.ThinkingLevel,
 			&i.Avatar,
+			&i.TemplateID,
+			&i.TemplateVersion,
+			&i.TemplateHash,
 		); err != nil {
 			return nil, err
 		}
@@ -2426,6 +2517,29 @@ func (q *Queries) SetSessionLocation(ctx context.Context, arg SetSessionLocation
 	return err
 }
 
+const setSessionLocationExplicit = `-- name: SetSessionLocationExplicit :exec
+UPDATE sessions SET runner_id = ?1, cwd = ?2, workdir_explicit = ?3 WHERE id = ?4 AND bot_id = ?5
+`
+
+type SetSessionLocationExplicitParams struct {
+	RunnerID        string `json:"runner_id"`
+	Cwd             string `json:"cwd"`
+	WorkdirExplicit int64  `json:"workdir_explicit"`
+	ID              int64  `json:"id"`
+	BotID           string `json:"bot_id"`
+}
+
+func (q *Queries) SetSessionLocationExplicit(ctx context.Context, arg SetSessionLocationExplicitParams) error {
+	_, err := q.db.ExecContext(ctx, setSessionLocationExplicit,
+		arg.RunnerID,
+		arg.Cwd,
+		arg.WorkdirExplicit,
+		arg.ID,
+		arg.BotID,
+	)
+	return err
+}
+
 const setSessionSettings = `-- name: SetSessionSettings :exec
 UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
 WHERE id = ? AND bot_id = ?
@@ -2640,6 +2754,53 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 		arg.ID,
 	)
 	return err
+}
+
+const updateBotTemplate = `-- name: UpdateBotTemplate :one
+UPDATE bots SET
+    instructions = ?1,
+    template_id = ?2,
+    template_version = ?3,
+    template_hash = ?4
+WHERE id = ?5
+RETURNING id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar, template_id, template_version, template_hash
+`
+
+type UpdateBotTemplateParams struct {
+	Instructions    string `json:"instructions"`
+	TemplateID      string `json:"template_id"`
+	TemplateVersion int64  `json:"template_version"`
+	TemplateHash    string `json:"template_hash"`
+	ID              string `json:"id"`
+}
+
+func (q *Queries) UpdateBotTemplate(ctx context.Context, arg UpdateBotTemplateParams) (Bot, error) {
+	row := q.db.QueryRowContext(ctx, updateBotTemplate,
+		arg.Instructions,
+		arg.TemplateID,
+		arg.TemplateVersion,
+		arg.TemplateHash,
+		arg.ID,
+	)
+	var i Bot
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.Instructions,
+		&i.CreatedAt,
+		&i.FallbackProvider,
+		&i.FallbackModelID,
+		&i.ContextWindow,
+		&i.PrimaryNotificationTarget,
+		&i.ThinkingLevel,
+		&i.Avatar,
+		&i.TemplateID,
+		&i.TemplateVersion,
+		&i.TemplateHash,
+	)
+	return i, err
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec

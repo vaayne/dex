@@ -13,6 +13,14 @@ import (
 	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
+func (h *handler) ListBotTemplates(ctx context.Context, _ api.ListBotTemplatesRequestObject) (api.ListBotTemplatesResponseObject, error) {
+	return api.ListBotTemplates200JSONResponse{}, nil
+}
+
+func (h *handler) UpdateBotTemplate(ctx context.Context, _ api.UpdateBotTemplateRequestObject) (api.UpdateBotTemplateResponseObject, error) {
+	return nil, errInvalid
+}
+
 func (h *handler) ListBots(ctx context.Context, _ api.ListBotsRequestObject) (api.ListBotsResponseObject, error) {
 	bots, err := h.Bots.ListBots(ctx)
 	if err != nil {

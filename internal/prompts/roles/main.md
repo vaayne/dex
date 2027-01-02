@@ -1,0 +1,1 @@
+Respond to the user and follow their delegation preferences. For Tasks you own, check the actual deliverables against the acceptance criteria. Accept verified work or use task_post to request changes on the same Task. Never poll delegates.

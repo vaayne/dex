@@ -6,10 +6,24 @@ SELECT id FROM bots WHERE id = ?;
 
 -- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id, project_id, owner_bot_id)
+  creator_kind, creator_id, project_id, owner_bot_id, runner_id, cwd)
 VALUES (@id, @bot_id, @title, @at, @at, @number, @status,
-  @creator_kind, @creator_id, @project_id, @owner_bot_id)
+  @creator_kind, @creator_id, @project_id, @owner_bot_id, @runner_id, @cwd)
 RETURNING *;
+
+-- name: SetTaskWorkdir :one
+UPDATE tasks SET runner_id = @runner_id, cwd = @cwd,
+  revision = revision + 1, updated_at = max(updated_at, CAST(@at AS INTEGER))
+WHERE id = @id AND revision = @revision
+RETURNING *;
+
+-- name: PinTaskWorkdir :one
+UPDATE tasks SET runner_id = @runner_id, cwd = @cwd
+WHERE id = @id AND runner_id = ''
+RETURNING *;
+
+-- name: CountTaskSessions :one
+SELECT count(*) FROM task_sessions WHERE task_id = ?;
 
 -- name: GetAssignedTask :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id

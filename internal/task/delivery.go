@@ -84,10 +84,15 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 		return t, err
 	}
 	// Reuse the earliest linked top-level Session of the current Assignee Bot.
-	conv, err := l.q.TaskDeliverySession(ctx, sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID})
-	created := false
-	if errors.Is(err, sql.ErrNoRows) {
-		created = true
+	candidates, err := l.q.ListTaskDeliverySessions(ctx, sqlc.ListTaskDeliverySessionsParams{TaskID: t.ID, BotID: t.AssigneeBotID})
+	if err != nil {
+		return t, err
+	}
+	var conv sqlc.Session
+	created := len(candidates) == 0
+	if !created {
+		conv = candidates[0]
+	} else {
 		// The responsible Session is the only relation to the Task. Its key is a plain chat key.
 		conv, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
 			ProjectID: t.ProjectID, BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),

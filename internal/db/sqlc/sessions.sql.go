@@ -256,7 +256,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id FROM sessions c
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at, c.project_id, c.workdir_explicit FROM sessions c
 WHERE c.parent_id = ?1 AND c.bot_id = ?2
   AND (SELECT storage_key FROM session_storage WHERE session_id=c.id)
       IS (SELECT storage_key FROM session_storage WHERE session_id=c.parent_id)
@@ -296,6 +296,7 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.RunnerID,
 			&i.SeenAt,
 			&i.ProjectID,
+			&i.WorkdirExplicit,
 		); err != nil {
 			return nil, err
 		}
