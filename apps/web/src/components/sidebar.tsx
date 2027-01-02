@@ -303,7 +303,7 @@ function WorkspaceNav({
             {...resource(item.to)}
             disabled={disabled}
             aria-current={area === item.area ? "page" : undefined}
-            aria-label={itemLabel}
+            aria-label={itemLabel !== item.label ? itemLabel : undefined}
             onClick={disabled ? undefined : onNavigate}
             onPointerEnter={prefetch ? () => scheduleHoverPrefetch(`nav:${item.area}`, prefetch) : undefined}
             onPointerLeave={prefetch ? () => cancelHoverPrefetch(`nav:${item.area}`) : undefined}

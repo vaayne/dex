@@ -1581,6 +1581,10 @@ p:has(+ .stream-caret) {
   background-image: linear-gradient(to bottom, var(--dex-scroll-fade-bg, var(--card)), transparent);
 }
 
+[data-scroll-fade][data-visible="false"] {
+  visibility: hidden;
+}
+
 [data-scroll-fade-layer] {
   opacity: 0;
   transition: opacity var(--dex-duration-180) ease-out;

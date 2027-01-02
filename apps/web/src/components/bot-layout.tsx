@@ -917,7 +917,8 @@ function BotPane({
           title="Board"
           initialFocus={work.searchRequest !== work.consumedSearchRef.current ? false : undefined}
           finalFocus={railToggle}
-          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 dex-anim-drawer-in-right flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) shadow-raised outline-none"
+          instant
+          className="dex-session-drawer fixed inset-y-0 right-0 top-0 left-auto z-50 flex h-full w-96 max-w-[95vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-l border-border bg-sidebar p-0 pt-(--dex-safe-top) pr-(--dex-safe-right) pb-(--dex-safe-bottom) shadow-raised outline-none"
         >
           <SessionRail {...railProps} drawer open={railDrawerOpen} onNavigate={() => changeDrawer(false)} />
         </SideDrawer>

@@ -64,6 +64,7 @@ export function SideDrawer({
   title,
   className,
   sheet = false,
+  instant = false,
   initialFocus,
   finalFocus,
   children,
@@ -73,6 +74,7 @@ export function SideDrawer({
   title: string;
   className?: string;
   sheet?: boolean;
+  instant?: boolean;
   initialFocus?: ComponentProps<typeof DialogContent>["initialFocus"];
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   children: ReactNode;
@@ -98,6 +100,7 @@ export function SideDrawer({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        instant={instant}
         showCloseButton={false}
         aria-label={title}
         className={className}

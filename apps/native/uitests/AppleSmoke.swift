@@ -260,6 +260,11 @@ final class AppleSmoke: XCTestCase {
         }
         let board = app.webViews.links.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "Board", "Board")).firstMatch
         wait(board)
+        if !board.isHittable {
+            capture("17-board-not-hittable")
+            XCTFail("Expected Board link to be hittable before direct tap. \(app.debugDescription)")
+            return
+        }
         // Re-verify #1032 directly with a standard element tap (no coordinate fallback).
         board.tap()
         let search = app.webViews.descendants(matching: .any).matching(
