@@ -12,8 +12,8 @@ import {
   useState,
 } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
-import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
-import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { projectBot, BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
+import { Navigate, Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Monitor, PanelRight } from "lucide-react";
 
@@ -111,6 +111,7 @@ function BotView() {
   useConversionRedirect(botId);
 
   const bots = useQuery(listBotsOptions());
+  const path = useRouterState({ select: (s) => s.matches.at(-1)!.pathname });
   const listed = bots.data?.bots.find((bot) => bot.id === botId);
   const settings = useBotSettings(botId);
 
@@ -140,12 +141,37 @@ function BotView() {
         />
       </div>
     </MainPane>
+  ) : settings.data.bot.settingsReadOnly && /^\/b\/[^/]+(?:\/(bot|integrations))?\/?$/.test(path) ? (
+    <ProjectRedirect />
   ) : (
     <BotPane
       mainId={listed?.activity?.mainSessionId}
       settings={settings.data}
       botConfirmed={!settings.isPlaceholderData}
     />
+  );
+}
+
+function ProjectRedirect() {
+  // During replacement the pending URL already lacks the source query.
+  const project = useRouterState({
+    select: (s) => {
+      const source = s.resolvedLocation ?? s.location;
+      const ids = new URLSearchParams(source.searchStr).getAll("project");
+
+      return ids.length === 1 ? ids[0] : undefined;
+    },
+  });
+
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!project });
+
+  if (project && projects.isPending) return <Loading />;
+  const target = projects.data?.projects.find((p) => p.id === project);
+
+  return target ? (
+    <Navigate to="/projects/$projectId/settings" params={{ projectId: target.id }} replace />
+  ) : (
+    <Navigate to="/projects" replace />
   );
 }
 
@@ -245,6 +271,7 @@ function BotPane({
   const shown = detailId ? session.data : onMain ? main.data : undefined;
   const confirmedShown = detailId && session.isPlaceholderData ? undefined : shown;
   const projects = useQuery({ ...listProjectsOptions(), enabled: !!confirmedShown?.projectId });
+  const displayBot = projectBot(settings.bot, projects.data?.projects, confirmedShown?.projectId);
   const project = projects.data?.projects.find((p) => p.mainSessionId === confirmedShown?.id);
 
   // Wait for the stored Session and Project location before connecting.
@@ -587,13 +614,13 @@ function BotPane({
   const botThinking =
     navModel.bots.find((entry) => entry.id === botId)?.status === "working" || Boolean(shown?.busy);
 
-  const mobileHeaderTitle = isMain ? settings.bot.name : sessionTitle;
+  const mobileHeaderTitle = isMain ? displayBot.name : sessionTitle;
 
   const showDesktop = desktopEntryAvailable && (!compact || desktopRunner?.runner?.online || desktopOpen);
 
   const mobileTitle = (
     <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-1.5">
-      <BotAvatar bot={settings.bot} size={24} thinking={botThinking} className="size-6 shrink-0 text-xs" />
+      <BotAvatar bot={displayBot} size={24} thinking={botThinking} className="size-6 shrink-0 text-xs" />
       <span
         id="page-title"
         title={mobileHeaderTitle}
@@ -624,35 +651,39 @@ function BotPane({
                 mobileTitle
               ) : (
                 <div className="flex min-w-0 max-w-full items-center gap-1.5">
-                  {isMain || project ? (
-                    <span className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground">
-                      <BotAvatar
-                        bot={settings.bot}
-                        size={28}
-                        thinking={botThinking}
-                        className="size-7 shrink-0 text-xs"
-                      />
-                      <span className="min-w-0 truncate">{settings.bot.name}</span>
-                    </span>
-                  ) : (
-                    <Link
-                      to="/b/$botId"
-                      params={{ botId }}
-                      title={`Back to ${settings.bot.name} Main`}
-                      className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <BotAvatar
-                        bot={settings.bot}
-                        size={28}
-                        thinking={botThinking}
-                        className="size-7 shrink-0 text-xs"
-                      />
-                      <span className="min-w-0 truncate">{settings.bot.name}</span>
-                    </Link>
+                  {displayBot.settingsReadOnly ? null : (
+                    <>
+                      {isMain || project ? (
+                        <span className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground">
+                          <BotAvatar
+                            bot={displayBot}
+                            size={28}
+                            thinking={botThinking}
+                            className="size-7 shrink-0 text-xs"
+                          />
+                          <span className="min-w-0 truncate">{displayBot.name}</span>
+                        </span>
+                      ) : (
+                        <Link
+                          to="/b/$botId"
+                          params={{ botId }}
+                          title={`Back to ${displayBot.name} Main`}
+                          className="flex min-h-8 min-w-0 max-w-36 shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <BotAvatar
+                            bot={displayBot}
+                            size={28}
+                            thinking={botThinking}
+                            className="size-7 shrink-0 text-xs"
+                          />
+                          <span className="min-w-0 truncate">{displayBot.name}</span>
+                        </Link>
+                      )}
+                      <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
+                        /
+                      </span>
+                    </>
                   )}
-                  <span className="shrink-0 text-muted-foreground/70 select-none" aria-hidden>
-                    /
-                  </span>
                   {taskKey ? (
                     <Link
                       to="/board/$taskKey"
@@ -699,7 +730,7 @@ function BotPane({
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
                 {compact && !eventSession ? (
                   <span className="max-w-28 truncate border-r border-border pr-2 mr-1 text-muted-foreground">
-                    {settings.bot.name}
+                    {displayBot.name}
                   </span>
                 ) : null}
                 <Link
@@ -708,12 +739,12 @@ function BotPane({
                   className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
                 >
                   <BotAvatar
-                    bot={settings.bot}
+                    bot={displayBot}
                     size={28}
                     thinking={botThinking}
                     className="size-7 shrink-0 text-xs"
                   />
-                  <span className="truncate">{settings.bot.name}</span>
+                  <span className="truncate">{displayBot.name}</span>
                 </Link>
                 {eventSession && subscriptionId ? (
                   <Link

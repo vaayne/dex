@@ -1382,7 +1382,7 @@ func inputForSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, op
 		return engine.Input{}, err
 	}
 	input := engine.Input{
-		Options: options, Child: conv.ParentID.Valid, FrontDesk: conv.ChannelKey == MainKey,
+		Options: options, Child: conv.ParentID.Valid, FrontDesk: conv.ChannelKey == MainKey || isProjectMain(conv),
 	}
 	// Dream entries cite the sessions they read instead of using the chat source.
 	if o.DreamID != "" {

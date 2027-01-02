@@ -1,3 +1,5 @@
+import { ProjectNav } from "./components/project-nav";
+import { MainPane } from "./components/page";
 import { z } from "zod";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -153,8 +155,14 @@ const projectSettings = page(
 const skills = createRoute({
   getParentRoute: () => botPages,
   path: "/skills",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/b/$botId/integrations", params, search: { section: "skills" }, replace: true });
+  validateSearch: z.object({ project: z.string().optional().catch(undefined) }),
+  beforeLoad: ({ params, search }) => {
+    throw redirect({
+      to: "/b/$botId/integrations",
+      params,
+      search: { ...search, section: "skills" },
+      replace: true,
+    });
   },
 });
 
@@ -186,8 +194,14 @@ function BotIntegrationsRoute() {
 const botSecrets = createRoute({
   getParentRoute: () => botPages,
   path: "/secrets",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/b/$botId/integrations", params, search: { section: "secrets" }, replace: true });
+  validateSearch: z.object({ project: z.string().optional().catch(undefined) }),
+  beforeLoad: ({ params, search }) => {
+    throw redirect({
+      to: "/b/$botId/integrations",
+      params,
+      search: { ...search, section: "secrets" },
+      replace: true,
+    });
   },
 });
 
@@ -585,7 +599,13 @@ const router = createRouter({
     channelAccount,
     bots,
     projectSettings,
-    ...(supportsPhoneChats() ? [page("/projects", () => null)] : []),
+    page("/projects", () => (
+      <MainPane>
+        <div className="mx-auto w-full max-w-xl p-4">
+          <ProjectNav />
+        </div>
+      </MainPane>
+    )),
     sessions,
     board,
     globalAutomations,

@@ -1,4 +1,4 @@
-import type { Bot, Settings } from "../api/generated/types.gen";
+import type { Bot, Project, Settings } from "../api/generated/types.gen";
 import { createContext, useContext } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,6 +6,19 @@ import {
   getSettingsOptions,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
+
+export function editableBotsOptions() {
+  return {
+    ...listBotsOptions(),
+    select: ({ bots }: { bots: Bot[] }) => ({ bots: bots.filter((b) => !b.settingsReadOnly) }),
+  };
+}
+
+export function projectBot<T extends Bot>(bot: T, projects?: Project[], projectId?: string): T {
+  if (!bot.settingsReadOnly) return bot;
+
+  return { ...bot, name: projects?.find((p) => p.id === projectId)?.name ?? "Project default" };
+}
 
 export type BotSettings = Settings & { bot: Bot };
 

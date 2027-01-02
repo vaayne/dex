@@ -529,3 +529,32 @@ func TestBuildOARModelsContextWindowResolution(t *testing.T) {
 		t.Fatalf("static unknown model got fake limits: %+v", byID["unlisted-private-model"])
 	}
 }
+
+func TestUserResumesWithCurrentDexInstructions(t *testing.T) {
+	t.Parallel()
+	// Given a connected CLI that needs instructions inline.
+	caps := oarCapabilities{dexoar.DeclaredCapabilities{RefusedSessionOptions: map[string]string{"appendSystemPrompt": "unsupported"}}}
+	b := CLIBinding{bridge: &cliBridge{prompt: cliPromptSections{dex: []string{dexGuide}}}}
+	p := CLIPrompt{Request: CLIRequest{Target: &CLITarget{Instructions: "Owner policy"}, EntryKind: "dex.user", Text: "Fix Go."}, ToolSuffix: " connected", OfflineSuffix: " offline"}
+	first, system, hash, _ := prepareOARPrompt(b, p, caps, oarHTTP)
+	if hash == "" || !strings.Contains(first, trustBoundary) || !strings.Contains(first, "Owner policy") {
+		t.Fatal("missing initial policy")
+	}
+	// When the same thread resumes, unchanged instructions are omitted.
+	b.ExternalID, b.InstructionsHash = "thread", hash
+	next, _, same, _ := prepareOARPrompt(b, p, caps, oarHTTP)
+	if next != "Fix Go. connected" || same != "" {
+		t.Error("unexpected instruction replay")
+	}
+	p.Request.Target.Instructions = "Updated policy"
+	update, _, changed, _ := prepareOARPrompt(b, p, caps, oarHTTP)
+	if changed == "" || changed == hash || !strings.Contains(update, "[Updated Bot Instructions]") || !strings.Contains(update, "Updated policy") {
+		t.Error("missing changed policy")
+	}
+	// Then offline fallback uses its own routing and fingerprint.
+	offline, _, fallback, _ := prepareOARPrompt(b, p, caps, "")
+	if fallback == changed || !strings.Contains(offline, cliNoDexToolNote) || !strings.HasSuffix(offline, " offline") || strings.Contains(offline, "<cli>") {
+		t.Error("incorrect offline fallback")
+	}
+	t.Logf("OAR bytes system=%d inline=%d resume=%d changed=%d offline=%d", len(system), len(first), len(next), len(update), len(offline))
+}

@@ -1,3 +1,5 @@
+import { projectBot } from "../lib/bot-scope";
+import { listProjectsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -152,6 +154,7 @@ export function SessionRail({
   const width = resize ? Math.min(preferredWidth, resize.max) : undefined;
   const [add, setAdd] = useState(false);
   const desktop = chatBot === undefined;
+  const projects = useQuery({ ...listProjectsOptions(), enabled: open });
   const target = bots.find((b) => b.id === (chatBot || botId)) ?? (desktop ? undefined : bots[0]);
 
   const unreadCount = unreadRows.length + unreadResults.length;
@@ -206,7 +209,21 @@ export function SessionRail({
     expanded?: boolean;
     branchUnread?: WorkUnread[];
   }) {
-    const { key, title, session, task, bot, label, badgeStatus, badgeTone, beacon, unread, results } = row;
+    const {
+      key,
+      title,
+      session,
+      task,
+      bot: owner,
+      label,
+      badgeStatus,
+      badgeTone,
+      beacon,
+      unread,
+      results,
+    } = row;
+
+    const bot = projectBot(owner, projects.data?.projects, task?.projectId ?? session?.projectId);
     const isTaskRoot = Boolean(task);
 
     const rowUnreadItems = isChild
@@ -234,7 +251,7 @@ export function SessionRail({
     const hoverKey = "rail-session:" + key;
     const signal = unread || (!isChild && !expanded && children.some((child) => child.unread));
     const taskKey = isChild ? undefined : (task?.key ?? session?.taskKey);
-    const showSubtitle = !isChild ? !compact || Boolean(label) : Boolean(label);
+    const showSubtitle = bot.settingsReadOnly || Boolean(label) || (!isChild && !compact);
     const canMarkRead = rowUnreadItems.length > 0 || resultIds.length > 0;
     const hasHoverActions = true;
 
@@ -511,7 +528,7 @@ export function SessionRail({
               <option value="">All bots</option>
               {bots.map((bot) => (
                 <option key={bot.id} value={bot.id}>
-                  {bot.name}
+                  {projectBot(bot).name}
                 </option>
               ))}
             </select>
@@ -574,7 +591,7 @@ export function SessionRail({
               <Plus className="size-4" />
             </PopoverTrigger>
             {add ? (
-              <PopoverContent align="end" className="w-84 max-w-[94vw] p-2">
+              <PopoverContent align="end" className="w-84 max-w-[94vw] p-3">
                 {target && !projectLoading ? (
                   <SessionCreation
                     menu
@@ -597,12 +614,13 @@ export function SessionRail({
           {!full ? (
             <Link
               to="/board"
-              search={{ project: projectId, bot: chatBot || undefined, q: filter.query || undefined }}
+              search={{ project: projectId, bot: filter.bot || undefined, q: filter.query || undefined }}
               state={{ resourceFrom: href }}
               aria-label="Expand Board to full page"
+              disabled={projectLoading}
               title="Expand Board to full page"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"
-              onClick={followLink}
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-dex-field aria-disabled:cursor-not-allowed aria-disabled:opacity-50 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 pointer-coarse:size-11"
+              onClick={projectLoading ? undefined : followLink}
             >
               <Maximize2 className="size-4" />
             </Link>
@@ -685,7 +703,7 @@ export function SessionRail({
           }}
         >
           {target &&
-          target.id !== "coordinator" &&
+          !target.settingsReadOnly &&
           ((botId && currentSessionId !== undefined) || (chatBot && chatBot !== botId)) ? (
             <Link
               to="/b/$botId"
@@ -804,7 +822,11 @@ export function SessionRail({
                         <BoardAttentionControls
                           setup={setup}
                           heldEvents={heldEvents}
-                          botOf={(id) => bots.find((item) => item.id === id) ?? { id, name: id }}
+                          botOf={(id) => {
+                            const bot = bots.find((item) => item.id === id);
+
+                            return bot ? projectBot(bot) : { id, name: "Bot" };
+                          }}
                           onNavigate={onNavigate}
                         />
                       </ul>

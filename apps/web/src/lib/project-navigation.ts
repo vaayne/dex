@@ -46,7 +46,7 @@ export function useProjectRoutes() {
     return resource("/board", current.projectId);
   };
 
-  return { resource, resolveBoard };
+  return { resource, resolveBoard, projectLoading: !!chat && session.data?.id !== sessionId };
 }
 
 export function useProjectNavigation() {

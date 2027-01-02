@@ -7,6 +7,7 @@ import { ArrowUpRight, Check, ChevronDown, FileText, GitPullRequest, Send, X } f
 import {
   getTaskOptions,
   listBotsOptions,
+  listProjectsOptions,
   listTasksOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
 import { createTaskEntry, updateTask } from "../../api/generated/sdk.gen";
@@ -18,7 +19,7 @@ import type {
   TaskUpdate,
   TaskWorkState,
 } from "../../api/generated/types.gen";
-import { useBotId } from "../../lib/bot-scope";
+import { projectBot, useBotId } from "../../lib/bot-scope";
 import { invalidateTasks } from "../../lib/change-stream";
 import { artifactVersionUrlsIn, playHaptic } from "../../lib/native-host";
 import { errorText } from "../../lib/queries";
@@ -273,9 +274,14 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const responsibleSessionId = liveTask?.responsibleSessionId ?? taskRef.responsibleSessionId;
   const latestSession = latestTaskSession(detail?.sessions);
 
-  const bots = botsQuery.data?.bots ?? [];
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!liveTask?.projectId });
+
+  const bots = (botsQuery.data?.bots ?? []).map((b) =>
+    projectBot(b, projects.data?.projects, liveTask?.projectId),
+  );
+
   const botById = new Map<string | undefined, Bot>(bots.map((bot) => [bot.id, bot]));
-  const assigneeBot = botById.get(assigneeBotId) ?? { id: assigneeBotId, name: assigneeBotId || "Bot" };
+  const assigneeBot = botById.get(assigneeBotId) ?? { id: assigneeBotId, name: "Bot" };
 
   const entries = detail?.entries ?? [];
   const latestEntries = [...entries].sort((a, b) => b.seq - a.seq).slice(0, 5);
@@ -550,7 +556,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   {responsibleSessionId
                     ? `${assigneeBot.name} / s/${responsibleSessionId}`
                     : latestSession
-                      ? `${latestSession.botName} / s/${latestSession.sessionId}`
+                      ? `${botById.get(latestSession.botId)?.name ?? "Bot"} / s/${latestSession.sessionId}`
                       : "No session yet"}
                 </span>
               </div>

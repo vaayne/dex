@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +13,7 @@ import (
 	"github.com/vaayne/dex/internal/background"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
 )
 
@@ -539,4 +541,35 @@ func (h *handler) ContinueSession(ctx context.Context, req api.ContinueSessionRe
 		return nil, err
 	}
 	return api.ContinueSession202JSONResponse{SubmissionId: id.String()}, nil
+}
+
+func (h *handler) GetSessionContextDetails(ctx context.Context, req api.GetSessionContextDetailsRequestObject) (api.GetSessionContextDetailsResponseObject, error) {
+	if ctx.Value(verifiedOwnerKey{}) != true {
+		var denied api.GetSessionContextDetails403JSONResponse
+		denied.Error = "Owner verification required"
+		return denied, nil
+	}
+	snapshots, external, err := h.Sessions.ContextSnapshots(ctx, botID(ctx), req.SessionId)
+	if err != nil {
+		// Configuration and storage errors can quote private values.
+		if errors.Is(err, engine.ErrModelsPending) {
+			return nil, engine.ErrModelsPending
+		}
+		if errors.Is(err, session.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
+			return api.GetSessionContextDetails404JSONResponse{Error: "Session unavailable"}, nil
+		}
+		return nil, errors.New("context details unavailable")
+	}
+	out := api.ContextDetails{External: external, Snapshots: make([]api.ContextSnapshot, 0, len(snapshots))}
+	for _, snapshot := range snapshots {
+		item := api.ContextSnapshot{Id: snapshot.ID, AfterInput: snapshot.AfterInput, SystemTokens: snapshot.SystemTokens, SchemaTokens: snapshot.SchemaTokens, Sections: make([]api.ContextSection, 0, len(snapshot.Sections)), Tools: make([]api.ContextTool, 0, len(snapshot.Tools))}
+		for _, row := range snapshot.Sections {
+			item.Sections = append(item.Sections, api.ContextSection{Name: row.Name, Source: row.Source, Dynamic: row.Dynamic, Repeated: row.Repeated, Tokens: row.Tokens, Content: row.Content})
+		}
+		for _, tool := range snapshot.Tools {
+			item.Tools = append(item.Tools, api.ContextTool{Name: tool.Name, Mode: api.ContextToolMode(tool.Mode), Tokens: tool.Tokens})
+		}
+		out.Snapshots = append(out.Snapshots, item)
+	}
+	return api.GetSessionContextDetails200JSONResponse{Body: out, Headers: api.GetSessionContextDetails200ResponseHeaders{CacheControl: "no-store"}}, nil
 }

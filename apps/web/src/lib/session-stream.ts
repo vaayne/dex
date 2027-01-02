@@ -1,7 +1,11 @@
 import { useBotId } from "./bot-scope";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { getSessionContextQueryKey, getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getSessionContextDetailsQueryKey,
+  getSessionContextQueryKey,
+  getSessionQueryKey,
+} from "../api/generated/@tanstack/react-query.gen";
 import type { GetSessionContextData, Item, SessionEvent, UserItem } from "../api/generated/types.gen";
 import {
   applyPendingAppends,
@@ -42,15 +46,19 @@ export async function refreshSessionContext(
 
   if (event.type !== "snapshot" && !(event.type === "run" && !event.running) && !completedBoundary) return;
 
-  const queryKey = getSessionContextQueryKey({ path });
-
-  // Invalidation alone does not restart a first read that predates this event.
-  await client.cancelQueries({
-    queryKey,
-    fetchStatus: "fetching",
-    predicate: (query) => query.state.data === undefined,
-  });
-  await client.invalidateQueries({ queryKey });
+  await Promise.all(
+    [getSessionContextQueryKey({ path }), getSessionContextDetailsQueryKey({ path })].map(
+      async (queryKey) => {
+        // Invalidation alone cannot replace a pending first read.
+        await client.cancelQueries({
+          queryKey,
+          fetchStatus: "fetching",
+          predicate: (query) => query.state.data === undefined,
+        });
+        await client.invalidateQueries({ queryKey });
+      },
+    ),
+  );
 }
 
 function liveWindowItems(state: SessionState): Item[] {

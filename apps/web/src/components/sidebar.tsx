@@ -1,4 +1,4 @@
-import { useProjectNavigation } from "../lib/project-navigation";
+import { useProjectRoutes } from "../lib/project-navigation";
 import { ProjectNav } from "./project-nav";
 import { QuotaButton } from "./provider-quota";
 import { useRef, useState, type ReactNode } from "react";
@@ -255,7 +255,7 @@ function WorkspaceNav({
   showHints?: boolean;
   onNavigate?: () => void;
 }) {
-  const resource = useProjectNavigation();
+  const { resource, projectLoading } = useProjectRoutes();
 
   const boardLabel = attentionCount
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
@@ -267,6 +267,7 @@ function WorkspaceNav({
     <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1">
       {workspaceNavItems.map((item) => {
         const Icon = item.icon;
+        const disabled = item.area === "board" && projectLoading;
         const prefetch = "prefetch" in item ? item.prefetch : undefined;
 
         const itemLabel =
@@ -281,14 +282,15 @@ function WorkspaceNav({
             key={item.to}
             to={item.to}
             {...resource(item.to)}
+            disabled={disabled}
             aria-current={area === item.area ? "page" : undefined}
             aria-label={itemLabel}
-            onClick={onNavigate}
+            onClick={disabled ? undefined : onNavigate}
             onPointerEnter={prefetch ? () => scheduleHoverPrefetch(`nav:${item.area}`, prefetch) : undefined}
             onPointerLeave={prefetch ? () => cancelHoverPrefetch(`nav:${item.area}`) : undefined}
             onPointerDown={prefetch}
             onFocus={prefetch}
-            className={link}
+            className={cn(link, "aria-disabled:cursor-not-allowed aria-disabled:opacity-50")}
           >
             <span className={sidebarRowLead}>
               <Icon size={16} aria-hidden />

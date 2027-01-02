@@ -1,8 +1,8 @@
+import { editableBotsOptions } from "../lib/bot-scope";
 import { useProjectNavigation } from "../lib/project-navigation";
 import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotAvatar } from "./bot-avatar";
 import { workspaceMatches } from "./search-results";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
@@ -30,7 +30,7 @@ function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "ope
   const [mobile] = useState(() => matchMedia("(width < 40rem)").matches);
   const navigate = useNavigate();
   const resource = useProjectNavigation();
-  const bots = useQuery(listBotsOptions()).data?.bots ?? [];
+  const bots = useQuery(editableBotsOptions()).data?.bots ?? [];
 
   function open(href: string) {
     navigated.current = true;

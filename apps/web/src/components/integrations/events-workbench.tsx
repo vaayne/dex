@@ -1,3 +1,4 @@
+import { editableBotsOptions } from "../../lib/bot-scope";
 import { GitBranch, Puzzle, Rss, Webhook } from "lucide-react";
 import { CapabilityActions, ManagePlugin } from "./capability-actions";
 import { Note } from "../page";
@@ -8,7 +9,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   getEventSubscriptionOptions,
-  listBotsOptions,
   listPluginsOptions,
   listEventSubscriptionsOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
@@ -243,7 +243,7 @@ export function EventEditor({
       : "",
   );
 
-  const bots = useQuery({ ...listBotsOptions(), enabled: !subscription || archive });
+  const bots = useQuery({ ...editableBotsOptions(), enabled: !subscription || archive });
   const [pickedBot, setPickedBot] = useState(target);
 
   const botId =

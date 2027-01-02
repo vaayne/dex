@@ -163,8 +163,8 @@ func TestUserBotSkillReplacesTheGlobalSkill(t *testing.T) {
 	globalDir := filepath.Join(dataDir, ".agents", "skills")
 	botDir := filepath.Join(dataDir, "agents", app.DefaultBotID, ".agents", "skills")
 	writeSkill(t, globalDir, "review", "name: review\ndescription: Global review steps")
-	notes := writeSkill(t, globalDir, "notes", "description: Take notes")
-	review := writeSkill(t, botDir, "review", "description: Bot review steps")
+	writeSkill(t, globalDir, "notes", "description: Take notes")
+	writeSkill(t, botDir, "review", "description: Bot review steps")
 	writeSkill(t, botDir, "broken", "name: broken")
 	d := startDexHome(t, app.Config{DataDir: dataDir}, home)
 	d.setModel(t, "section")
@@ -197,7 +197,7 @@ func TestUserBotSkillReplacesTheGlobalSkill(t *testing.T) {
 	// Then it lists the bot review and notes with their files, and not the global review or broken
 	w.until(t, "answer", answeredWith("section: "))
 	answer := w.tr.items[len(w.tr.items)-1].Text
-	for _, s := range []string{"- notes: Take notes (" + notes + ")", "- review: Bot review steps (" + review + ")"} {
+	for _, s := range []string{"- notes: Take notes (skill_read dex/notes)", "- review: Bot review steps (skill_read agent/review)"} {
 		if !strings.Contains(answer, s) {
 			t.Fatalf("no %q in %q", s, answer)
 		}

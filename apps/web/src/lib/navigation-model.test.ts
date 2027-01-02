@@ -3,7 +3,7 @@ import { buildNavigationModel } from "./navigation-model";
 
 test("navigation reports Bot status and unread counts and partitions Session activity", () => {
   const { model, groups, visibleBots } = buildNavigationModel({
-    bots: [{ id: "reviewer" }, { id: "coordinator" }, { id: "worker" }, { id: "idle" }],
+    bots: [{ id: "reviewer" }, { id: "internal", settingsReadOnly: true }, { id: "worker" }, { id: "idle" }],
     board: {
       sessions: [
         { id: 1, botId: "reviewer", title: "Main", main: true, busy: false, state: "attention" },

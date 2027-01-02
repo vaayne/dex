@@ -1,10 +1,15 @@
+import { projectBot } from "../lib/bot-scope";
 import { projectFromFilter } from "../lib/creation";
 import { ProjectSelect } from "../components/project-nav";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
-import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  listBotsOptions,
+  listProjectsOptions,
+  listTasksOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
 import { ResultGroupRow, groupResults } from "../components/board-results";
@@ -110,14 +115,19 @@ export function BoardPage({
   const bot = filter.bot || undefined;
   const term = filter.query.trim().toLowerCase();
 
+  const projects = useQuery(listProjectsOptions());
   const botList = useQuery(listBotsOptions());
   const bots = botList.data?.bots.filter((candidate): candidate is WorkBot => !!candidate.id) ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
 
-  const botOf = (id: string): RowBotIdentity => {
+  const botOf = (id: string, projectId?: string): RowBotIdentity => {
     const found = botById.get(id);
 
-    return { id, name: found?.name ?? id, avatar: found?.avatar };
+    return {
+      id,
+      name: found ? projectBot(found, projects.data?.projects, projectId).name : "Bot",
+      avatar: found?.avatar,
+    };
   };
 
   const summary = useQuery(boardAttentionOptions());
@@ -140,7 +150,7 @@ export function BoardPage({
 
   const filteredTasks = term
     ? botTasks.filter((item) => {
-        const botName = botOf(item.assigneeBotId).name;
+        const botName = botOf(item.assigneeBotId, item.projectId).name;
 
         return [item.key, item.title, item.goal ?? "", item.acceptanceResult ?? "", botName].some((value) =>
           value.toLowerCase().includes(term),
@@ -272,7 +282,7 @@ export function BoardPage({
               <option value="">All bots</option>
               {bots.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.name}
+                  {projectBot(item).name}
                 </option>
               ))}
             </select>
@@ -424,7 +434,7 @@ export function BoardPage({
           {groups.inProgress.length > 0 ? (
             <BoardSection title="In progress" count={groups.inProgress.length} dotClass="bg-green-solid">
               {groups.inProgress.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId)} />
+                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} />
               ))}
             </BoardSection>
           ) : null}
@@ -432,7 +442,7 @@ export function BoardPage({
           {groups.waiting.length > 0 ? (
             <BoardSection title="Waiting" count={groups.waiting.length}>
               {groups.waiting.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId)} />
+                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} />
               ))}
             </BoardSection>
           ) : null}
@@ -444,7 +454,7 @@ export function BoardPage({
               dotClass="border border-foreground/60"
             >
               {groups.upNextReady.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId)} />
+                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} />
               ))}
             </BoardSection>
           ) : null}
@@ -465,7 +475,7 @@ export function BoardPage({
               }}
             >
               {groups.completed.map((item) => (
-                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId)} muted />
+                <TaskRow key={item.id} task={item} bot={botOf(item.assigneeBotId, item.projectId)} muted />
               ))}
             </BoardSection>
           ) : null}

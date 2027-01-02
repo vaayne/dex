@@ -16,6 +16,8 @@ export function botLabel(bots: Bot[] | undefined, id: string) {
 
   if (!bot) return id;
 
+  if (bot.settingsReadOnly) return "Project default";
+
   return bots?.some((item) => item.id !== id && item.name === bot.name)
     ? bot.name + " (" + id + ")"
     : bot.name;

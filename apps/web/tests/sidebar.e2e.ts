@@ -347,7 +347,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
 
   await browser.setViewport({ width: 390, height: 844 });
   await app.open(`/b/${first.id}`);
-  await expect(screen.getByRole("button", /^Board(?: |$)/)).toHaveCount(0);
+  await expect(screen.getByRole("button", "Board", { exact: true })).toBeVisible();
   await app.open("/board");
   const boardFilter = screen.getByRole("combobox", "Filter Board by Bot");
   await expect(boardFilter).toBeVisible();

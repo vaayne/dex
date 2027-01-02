@@ -4,9 +4,6 @@ import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import {
   getBotIntegrationsOptions,
-  listBotPluginToolsOptions,
-  listVaultOptions,
-  getBotOptions,
   getBotIntegrationsQueryKey,
   getSharedIntegrationsQueryKey,
   reloadBotIntegrationsMutation,
@@ -39,13 +36,6 @@ export function BotIntegrationsPage({
   onSectionChange: (section: BotIntegrationSection) => void;
 }) {
   const botId = useBotId();
-  const bot = useQuery(getBotOptions({ path: { botId } }));
-
-  if (bot.isError) return <Failure error={bot.error} retry={() => void bot.refetch()} />;
-
-  if (bot.isPending) return <Loading />;
-
-  const readOnly = bot.data.settingsReadOnly;
   const mode = section ?? "mcp";
 
   return (
@@ -53,20 +43,16 @@ export function BotIntegrationsPage({
       titleInBotBreadcrumb
       title="Integrations"
       description={
-        readOnly
-          ? "All projects share these read-only integrations."
-          : mode === "mcp"
-            ? "Reload takes effect when the Bot is idle."
-            : mode === "secrets"
-              ? "Bot secrets override shared secrets with the same name."
-              : undefined
+        mode === "mcp"
+          ? "Reload takes effect when the Bot is idle."
+          : mode === "secrets"
+            ? "Bot secrets override shared secrets with the same name."
+            : undefined
       }
       wide
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
     >
-      {readOnly ? (
-        <CoordinatorIntegrations mode={mode} />
-      ) : mode === "secrets" ? (
+      {mode === "secrets" ? (
         <SecretsWorkbench key={botId} scope={{ kind: "bot", botId }} />
       ) : mode === "plugins" ? (
         <BotPluginsWorkbench botId={botId} />
@@ -74,44 +60,6 @@ export function BotIntegrationsPage({
         <BotCatalog mode={mode} focus={section === mode} />
       )}
     </FramedPage>
-  );
-}
-
-function CoordinatorIntegrations({ mode }: { mode: BotIntegrationSection }) {
-  const path = { botId: useBotId() };
-  const catalog = useQuery(getBotIntegrationsOptions({ path }));
-  const plugins = useQuery({ ...listBotPluginToolsOptions({ path }), enabled: mode === "plugins" });
-  const vault = useQuery({ ...listVaultOptions({ path }), enabled: mode === "secrets" });
-  const query = mode === "plugins" ? plugins : mode === "secrets" ? vault : catalog;
-
-  if (query.isError) return <Failure error={query.error} />;
-
-  if (query.isPending) return <Loading />;
-
-  const items =
-    mode === "plugins"
-      ? plugins.data?.tools.filter((t) => t.selected).map((t) => t.plugin + " · " + t.tool)
-      : mode === "secrets"
-        ? vault.data?.map((t) => t.scope + " · " + t.name)
-        : (mode === "skills" ? catalog.data?.skills : catalog.data?.servers)?.map(
-            (t) => t.scope + " · " + t.name,
-          );
-
-  return (
-    <>
-      {catalog.data ? <Configuration extensions={catalog.data} /> : null}
-      {items?.length ? (
-        <ul className="divide-y divide-border text-sm">
-          {items.map((item) => (
-            <li className="py-3 break-words" key={item}>
-              {item}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Note>No entries</Note>
-      )}
-    </>
   );
 }
 

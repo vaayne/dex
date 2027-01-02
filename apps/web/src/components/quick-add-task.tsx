@@ -1,4 +1,6 @@
-import { CreationFields, useCreationTarget } from "./creation-fields";
+import { fieldClass } from "./ui/input";
+import { cn } from "../lib/utils";
+import { CreationActions, CreationFields, useCreationTarget } from "./creation-fields";
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -35,10 +37,16 @@ export function QuickAddTask({
 }) {
   const [title, setTitle] = useState("");
   const [dialog, setDialog] = useState(false);
+  const titleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
 
-  const target = useCreationTarget(bots, bot ?? (requireTarget ? undefined : bots[0]?.id), projectId);
+  const target = useCreationTarget(
+    bots,
+    bot ?? (requireTarget ? undefined : bots.find((b) => !b.settingsReadOnly)?.id),
+    projectId,
+  );
+
   const assigneeBotId = target.bot?.id;
 
   const create = useMutation({
@@ -85,7 +93,11 @@ export function QuickAddTask({
         )
       ) : (
         <form
-          className="flex flex-wrap items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+          className={
+            withDialog
+              ? "flex flex-wrap items-center gap-2 rounded-dex-field border border-input bg-popover shadow-input px-3 py-1.5 transition-[color,box-shadow,background-color,border-color] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+              : "grid min-w-0 gap-3 p-1"
+          }
           onSubmit={(event) => {
             event.preventDefault();
 
@@ -97,9 +109,12 @@ export function QuickAddTask({
           {withDialog ? (
             triggerButton
           ) : (
-            <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <label className="text-xs font-medium" htmlFor={titleId}>
+              Task title
+            </label>
           )}
           <input
+            id={titleId}
             type="text"
             aria-label="Task title"
             placeholder="New task…"
@@ -107,13 +122,18 @@ export function QuickAddTask({
             maxLength={160}
             disabled={create.isPending}
             onChange={(event) => setTitle(event.target.value)}
-            className="h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+            className={
+              withDialog
+                ? "h-8 dex-touch-row dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+                : cn(fieldClass, "h-9 max-sm:h-11 pointer-coarse:h-11")
+            }
           />
-          <CreationFields kind="quick" target={target} disabled={create.isPending} />
+          <CreationFields kind={withDialog ? "quick" : "task"} target={target} disabled={create.isPending} />
           {title.trim() ? (
             <Button
               type="submit"
-              size="xs"
+              size={withDialog ? "xs" : "default"}
+              className={withDialog ? undefined : "max-sm:h-11 pointer-coarse:h-11"}
               variant={selectionActive ? "default" : "accent"}
               disabled={!canSubmit}
             >
@@ -184,7 +204,7 @@ function NewTaskDialog({
 }) {
   const formId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
-  const target = useCreationTarget(bots, initialAssignee ?? bots[0]?.id, initialProject);
+  const target = useCreationTarget(bots, initialAssignee, initialProject);
   const [title, setTitle] = useState(initialTitle);
   const canSubmit = title.trim() && target.ready && !pending;
 
@@ -196,14 +216,14 @@ function NewTaskDialog({
       finalFocus={finalFocus}
       onClose={onClose}
       footer={
-        <>
+        <CreationActions>
           <Button variant="secondary" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form={formId} disabled={!canSubmit}>
             Create task
           </Button>
-        </>
+        </CreationActions>
       }
     >
       <form
@@ -221,6 +241,7 @@ function NewTaskDialog({
             {({ id }) => (
               <Input
                 ref={titleRef}
+                className="max-sm:h-11 pointer-coarse:h-11"
                 id={id}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}

@@ -1,9 +1,9 @@
+import { editableBotsOptions } from "../../lib/bot-scope";
 import { useCreationProject } from "../creation-fields";
 import { openSession } from "../../lib/creation";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { sendMessage } from "../../api/generated/sdk.gen";
 import { pluginRequest } from "../../lib/plugin-request";
 import { refreshSessions } from "../../lib/queries";
@@ -24,7 +24,7 @@ export function AgentRequest({
   target?: string;
   close: () => void;
 }) {
-  const bots = useQuery(listBotsOptions());
+  const bots = useQuery(editableBotsOptions());
   const navigate = useNavigate();
   const project = useCreationProject();
   const [request, setRequest] = useState(initial);

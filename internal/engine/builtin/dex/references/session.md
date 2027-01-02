@@ -4,14 +4,10 @@ Before delegation, child continuation or acting on results, read the Session wor
 
 ## Choose and continue the work
 
-- In the front desk (Main), do quick work inline. For work that needs Task
-  tracking, start native delivery with `task_new(status: "in_progress")` or
-  `task_update(status: "in_progress")`. Use `session_new` for one-off work
-  without a Task. Inside a Task delivery Session, use `session_new` for child
-  work. In the work loop, do sequential research, implementation, fixes, and
-  tests yourself. Delegate independent work or review and long commands that
-  would flood the current context. Get an independent review of
-  code changes.
+- Follow Owner, Bot and Project instructions on delegation. Otherwise work directly.
+  For tracked work, start native delivery with `task_new(status: "in_progress")`
+  or `task_update(status: "in_progress")`. When delegating one-off work or
+  creating a child inside Task delivery, use `session_new`.
 - A child cannot see your conversation. Provide context, a repository and
   owned files when applicable, and acceptance criteria. These are prompt
   instructions, not tool restrictions. To use another Bot's credentials,

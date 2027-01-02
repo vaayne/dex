@@ -9,7 +9,7 @@ import {
 import type { Bot } from "../api/generated/types.gen";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { openSession } from "../lib/creation";
-import { CreationFields, useCreationTarget } from "./creation-fields";
+import { CreationActions, CreationFields, useCreationTarget } from "./creation-fields";
 import { QuickAddTask } from "./quick-add-task";
 import { Failure, Loading } from "./feedback";
 import { useApp } from "../lib/app-state";
@@ -119,41 +119,53 @@ export function SessionCreation({
     );
 
   const fields = (
-    <div className="grid gap-2 p-1">
+    <div className="grid min-w-0 gap-3">
       <CreationFields kind="session" target={target} disabled={create.isPending} />
     </div>
   );
 
   const submit = (
     <Button
-      variant={menu ? "ghost" : "default"}
-      className={menu ? "w-full justify-start" : undefined}
+      aria-label={
+        menu
+          ? "New session · " + (bot?.settingsReadOnly ? project.name : (bot?.name ?? "Choose Bot"))
+          : undefined
+      }
       disabled={disabled}
       onClick={() => bot?.id && !disabled && create.mutate({ botId: bot.id, projectId: project.projectId })}
     >
-      {menu ? "New session · " + (bot?.name ?? "") : "New session"}
+      New session
     </Button>
   );
 
   if (menu)
     return (
-      <>
+      <div className="grid min-w-0 gap-4 p-1">
         {fields}
-        <Button
-          variant="ghost"
-          className="w-full justify-start"
-          disabled={disabled}
-          onClick={() => setTask(true)}
-        >
-          New task
-        </Button>
-        {submit}
+        <CreationActions>
+          <Button variant="secondary" disabled={disabled} onClick={() => setTask(true)}>
+            New task
+          </Button>
+          {submit}
+        </CreationActions>
         {create.error ? <Failure title="Could not create session" error={create.error} /> : null}
-      </>
+      </div>
     );
 
   return (
-    <AdaptiveOverlay title="New session" onClose={onClose} pending={create.isPending} footer={submit}>
+    <AdaptiveOverlay
+      title="New session"
+      onClose={onClose}
+      pending={create.isPending}
+      footer={
+        <CreationActions>
+          <Button variant="secondary" disabled={create.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          {submit}
+        </CreationActions>
+      }
+    >
       {fields}
     </AdaptiveOverlay>
   );

@@ -1,3 +1,4 @@
+import { projectBot } from "../lib/bot-scope";
 import { ReviewPanel } from "../components/task-review";
 import { isCommandKey } from "../lib/keyboard";
 import { useRef, useState } from "react";
@@ -124,7 +125,7 @@ export function TaskDetailPane({ taskKey }: { taskKey: string }) {
   return <TaskWorkspace key={taskKey} detail={detail.data} bots={bots} />;
 }
 
-function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
+function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bot[] }) {
   const { task } = detail;
   const open = !isClosed(task.status);
   const client = useQueryClient();
@@ -132,6 +133,8 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   const [actionsOpen, setActionsOpen] = useState(false);
   useNativeBackOverlay(actionsOpen, () => setActionsOpen(false));
 
+  const projects = useQuery({ ...listProjectsOptions(), enabled: !!task.projectId });
+  const bots = allBots.map((b) => projectBot(b, projects.data?.projects, task.projectId));
   const botById = new Map<string | undefined, Bot>(bots.map((bot) => [bot.id, bot]));
 
   const botOf = (id: string) => {
@@ -140,7 +143,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     return { id, name: found?.name ?? "Deleted bot" };
   };
 
-  const projects = useQuery({ ...listProjectsOptions(), enabled: !!task.projectId });
   const project = projects.data?.projects.find((p) => p.id === task.projectId);
   const assignee = botOf(task.assigneeBotId);
   const deliverables = taskDeliverables(detail.entries);
@@ -396,22 +398,24 @@ function TaskPropertyStrip({
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-48 p-1">
-            {bots.map((bot) => (
-              <button
-                key={bot.id}
-                type="button"
-                onClick={() => {
-                  setAssigneeOpen(false);
+            {bots
+              .filter((b) => !b.settingsReadOnly || task.projectId)
+              .map((bot) => (
+                <button
+                  key={bot.id}
+                  type="button"
+                  onClick={() => {
+                    setAssigneeOpen(false);
 
-                  if (bot.id !== task.assigneeBotId) onPatch({ assigneeBotId: bot.id });
-                }}
-                className="flex w-full dex-touch-row items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-              >
-                <BotAvatar bot={bot} className="size-5 text-xs" />
-                <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                {bot.id === task.assigneeBotId ? <Check className="size-3.5 text-foreground" /> : null}
-              </button>
-            ))}
+                    if (bot.id !== task.assigneeBotId) onPatch({ assigneeBotId: bot.id });
+                  }}
+                  className="flex w-full dex-touch-row items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                >
+                  <BotAvatar bot={bot} className="size-5 text-xs" />
+                  <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                  {bot.id === task.assigneeBotId ? <Check className="size-3.5 text-foreground" /> : null}
+                </button>
+              ))}
           </PopoverContent>
         </Popover>
 
@@ -980,7 +984,7 @@ function TaskContextCards({
                         <span aria-hidden>·</span>
                       </>
                     ) : null}
-                    <span>{session.botName}</span>
+                    <span>{botOf(session.botId).name}</span>
                     <span aria-hidden>·</span>
                     <span className="capitalize">{session.state}</span>
                   </div>

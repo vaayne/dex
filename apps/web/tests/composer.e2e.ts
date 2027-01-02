@@ -985,7 +985,7 @@ test("requires confirmation when the inherited directory changes on the same Run
   const { url, changeProject } = await locationFixture(new URL(await browser.url()).origin);
   await changeProject("", "/tmp");
   await app.open(url);
-  await screen.getByRole("textbox", "Message Coordinator").fill("Keep my draft");
+  await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
   const button = (name: string) => screen.getByRole("button", name, { exact: true });
   await openSettings(screen);
   await button("Session location").click();
@@ -1010,7 +1010,7 @@ test("rejects a workspace confirmation when a concurrent first message kept a wo
   await app.open("/");
   const { url, request } = await locationFixture(new URL(await browser.url()).origin);
   await app.open(url);
-  await screen.getByRole("textbox", "Message Coordinator").fill("Keep my draft");
+  await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
   await openSettings(screen);
   await screen.getByRole("button", "Session location").click();
   await screen.getByRole("combobox", "Runner").selectOption({ value: "local" });
@@ -1045,7 +1045,7 @@ test("reopening the Project location after a conflict shows the new machine", as
     await setSessionRunner({ ...request, body: { runnerId: "local" } });
     await app.open(url);
     const button = (name: string) => screen.getByRole("button", name, { exact: true });
-    await screen.getByRole("textbox", "Message Coordinator").fill("Keep my draft");
+    await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
     await openSettings(screen);
     await button("Session location").click();
     const runner = screen.getByRole("combobox", "Runner");

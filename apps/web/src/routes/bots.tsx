@@ -33,12 +33,12 @@ export function BotsPage() {
   const { draft } = useApp();
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
-  const { bots, model, attention, errors } = useNavigation();
+  const { bots, visibleBots, model, attention, errors } = useNavigation();
   const byId = new Map(model.bots.map((bot) => [bot.id, bot]));
 
   const needle = phone ? "" : query.trim().toLowerCase();
 
-  const visible = (bots.data?.bots ?? []).filter((bot) =>
+  const visible = visibleBots.filter((bot) =>
     [bot.name, bot.modelId, bot.provider].some((field) => field.toLowerCase().includes(needle)),
   );
 

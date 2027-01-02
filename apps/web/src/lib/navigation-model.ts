@@ -7,7 +7,7 @@ import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } f
 import { useNow } from "./clock";
 import { useRecentSessions, type RecentSession } from "./recent-sessions";
 
-export function buildNavigationModel<T extends Pick<Bot, "id">>(input: {
+export function buildNavigationModel<T extends Pick<Bot, "id" | "settingsReadOnly">>(input: {
   bots: T[];
   board?: BoardAttention;
   visits: RecentSession[];
@@ -15,7 +15,7 @@ export function buildNavigationModel<T extends Pick<Bot, "id">>(input: {
 }) {
   const { bots, board, visits, now } = input;
   const groups = activity(board, now, visits);
-  const visibleBots = bots.filter((bot) => bot.id !== "coordinator");
+  const visibleBots = bots.filter((bot) => !bot.settingsReadOnly);
 
   const model = {
     bots: visibleBots.map(({ id }) => ({

@@ -146,10 +146,10 @@ export function ChildCard({ child }: { child: ChildThread }) {
 
   const botsQuery = useQuery(listBotsOptions());
   const ownerBotId = child.thread.botId ?? botId;
-  const knownOwner = botsQuery.data?.bots.some((bot) => bot.id === ownerBotId) ?? false;
+  const owner = botsQuery.data?.bots.find((bot) => bot.id === ownerBotId);
 
   const needSessionLookup =
-    !child.thread.botId || (streamState === "unavailable" && connection === "ready" && knownOwner);
+    !child.thread.botId || (streamState === "unavailable" && connection === "ready" && !!owner);
 
   const { data } = useQuery({
     ...listSessionsOptions({ path: { botId: ownerBotId } }),
@@ -158,7 +158,14 @@ export function ChildCard({ child }: { child: ChildThread }) {
 
   const session = data?.sessions.find((entry) => entry.id === child.thread.sessionId);
   const thread = session ? { ...child.thread, botId: sessionBotId(session, ownerBotId) } : child.thread;
-  const other = thread.botId && thread.botId !== botId ? (child.botName ?? thread.botId) : undefined;
+
+  const other =
+    thread.botId && thread.botId !== botId
+      ? owner?.settingsReadOnly
+        ? "Project default"
+        : (child.botName ?? thread.botId)
+      : undefined;
+
   const body = useId();
 
   // Recover accurate running/idle state from session list when the parent stream has no live child entry.
