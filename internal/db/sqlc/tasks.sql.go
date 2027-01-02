@@ -14,7 +14,7 @@ const advanceTask = `-- name: AdvanceTask :one
 UPDATE tasks SET next_entry_seq = next_entry_seq + 1, revision = revision + 1,
   updated_at = max(updated_at, CAST(?1 AS INTEGER)), status = ?2, title = ?3
 WHERE id = ?4 AND revision = ?5
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id, runner_id, cwd
 `
 
 type AdvanceTaskParams struct {
@@ -55,6 +55,8 @@ func (q *Queries) AdvanceTask(ctx context.Context, arg AdvanceTaskParams) (Task,
 		&i.AcceptanceResult,
 		&i.ProjectID,
 		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
 	)
 	return i, err
 }
@@ -99,12 +101,23 @@ func (q *Queries) ConsumeTaskQuestion(ctx context.Context, arg ConsumeTaskQuesti
 	return result.RowsAffected()
 }
 
+const countTaskSessions = `-- name: CountTaskSessions :one
+SELECT count(*) FROM task_sessions WHERE task_id = ?
+`
+
+func (q *Queries) CountTaskSessions(ctx context.Context, taskID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTaskSessions, taskID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id, project_id, owner_bot_id)
+  creator_kind, creator_id, project_id, owner_bot_id, runner_id, cwd)
 VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6,
-  ?7, ?8, ?9, ?10)
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id
+  ?7, ?8, ?9, ?10, ?11, ?12)
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id, runner_id, cwd
 `
 
 type CreateTaskParams struct {
@@ -118,6 +131,8 @@ type CreateTaskParams struct {
 	CreatorID   string         `json:"creator_id"`
 	ProjectID   sql.NullString `json:"project_id"`
 	OwnerBotID  sql.NullString `json:"owner_bot_id"`
+	RunnerID    string         `json:"runner_id"`
+	Cwd         string         `json:"cwd"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, error) {
@@ -132,6 +147,8 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.CreatorID,
 		arg.ProjectID,
 		arg.OwnerBotID,
+		arg.RunnerID,
+		arg.Cwd,
 	)
 	var i Task
 	err := row.Scan(
@@ -155,6 +172,8 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.AcceptanceResult,
 		&i.ProjectID,
 		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
 	)
 	return i, err
 }
@@ -171,7 +190,7 @@ func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string,
 }
 
 const getAssignedTask = `-- name: GetAssignedTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, t.runner_id, t.cwd FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?1 AND t.assignee_bot_id = ?2
 `
 
@@ -204,12 +223,14 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 		&i.AcceptanceResult,
 		&i.ProjectID,
 		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
 	)
 	return i, err
 }
 
 const getTask = `-- name: GetTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id, t.runner_id, t.cwd FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?
 `
 
@@ -237,6 +258,8 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.AcceptanceResult,
 		&i.ProjectID,
 		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
 	)
 	return i, err
 }
@@ -425,6 +448,99 @@ UPDATE tasks SET revision = revision WHERE 0
 func (q *Queries) LockTaskWriter(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, lockTaskWriter)
 	return err
+}
+
+const pinTaskWorkdir = `-- name: PinTaskWorkdir :one
+UPDATE tasks SET runner_id = ?1, cwd = ?2
+WHERE id = ?3 AND runner_id = ''
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id, runner_id, cwd
+`
+
+type PinTaskWorkdirParams struct {
+	RunnerID string `json:"runner_id"`
+	Cwd      string `json:"cwd"`
+	ID       string `json:"id"`
+}
+
+func (q *Queries) PinTaskWorkdir(ctx context.Context, arg PinTaskWorkdirParams) (Task, error) {
+	row := q.db.QueryRowContext(ctx, pinTaskWorkdir, arg.RunnerID, arg.Cwd, arg.ID)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.AssigneeBotID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.Status,
+		&i.CreatorKind,
+		&i.CreatorID,
+		&i.NextEntrySeq,
+		&i.Revision,
+		&i.ResponsibleSessionID,
+		&i.Generation,
+		&i.AcceptanceCriteria,
+		&i.LastMilestoneAt,
+		&i.NextCheckAt,
+		&i.AttentionReason,
+		&i.AcceptanceResult,
+		&i.ProjectID,
+		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
+	)
+	return i, err
+}
+
+const setTaskWorkdir = `-- name: SetTaskWorkdir :one
+UPDATE tasks SET runner_id = ?1, cwd = ?2,
+  revision = revision + 1, updated_at = max(updated_at, CAST(?3 AS INTEGER))
+WHERE id = ?4 AND revision = ?5
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result, project_id, owner_bot_id, runner_id, cwd
+`
+
+type SetTaskWorkdirParams struct {
+	RunnerID string `json:"runner_id"`
+	Cwd      string `json:"cwd"`
+	At       int64  `json:"at"`
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+}
+
+func (q *Queries) SetTaskWorkdir(ctx context.Context, arg SetTaskWorkdirParams) (Task, error) {
+	row := q.db.QueryRowContext(ctx, setTaskWorkdir,
+		arg.RunnerID,
+		arg.Cwd,
+		arg.At,
+		arg.ID,
+		arg.Revision,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.AssigneeBotID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.Status,
+		&i.CreatorKind,
+		&i.CreatorID,
+		&i.NextEntrySeq,
+		&i.Revision,
+		&i.ResponsibleSessionID,
+		&i.Generation,
+		&i.AcceptanceCriteria,
+		&i.LastMilestoneAt,
+		&i.NextCheckAt,
+		&i.AttentionReason,
+		&i.AcceptanceResult,
+		&i.ProjectID,
+		&i.OwnerBotID,
+		&i.RunnerID,
+		&i.Cwd,
+	)
+	return i, err
 }
 
 const taskForInput = `-- name: TaskForInput :one

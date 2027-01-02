@@ -434,6 +434,10 @@ export type TaskSummary = {
     review?: TaskReview;
     workState?: TaskWorkState;
     work?: TaskWork;
+    /**
+     * Pinned Task working environment (Runner and directory). Omitted when not yet pinned.
+     */
+    workdir?: Workdir;
 };
 
 /**
@@ -458,6 +462,10 @@ export type TaskCreate = {
     assigneeBotId: string;
     acceptanceCriteria?: string;
     note?: string;
+    /**
+     * Optional initial pinned working environment (Runner and directory).
+     */
+    workdir?: Workdir;
 };
 
 export type TaskUpdate = {
@@ -465,6 +473,10 @@ export type TaskUpdate = {
     title?: string;
     status?: 'ready' | 'in_progress' | 'done' | 'cancelled';
     assigneeBotId?: string;
+    /**
+     * Update the Task's pinned working environment separately from status, assignee, or deliveryAction. Supply empty runnerId and path to clear an unstarted ready Task.
+     */
+    workdir?: Workdir;
 };
 
 export type TaskReview = {
@@ -2126,6 +2138,30 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
+     * SHA-256 hex digest of the saved instructions for optimistic template apply checks.
+     */
+    readonly instructionsHash?: string;
+    /**
+     * Linked built-in template ID
+     */
+    readonly templateId?: string;
+    /**
+     * Applied template version
+     */
+    readonly templateVersion?: number;
+    /**
+     * Latest built-in version of the linked template
+     */
+    readonly templateLatestVersion?: number;
+    /**
+     * True when saved instructions differ from the linked template baseline.
+     */
+    readonly templateCustomized?: boolean;
+    /**
+     * True when the linked built-in template has a newer version than applied.
+     */
+    readonly templateUpdateAvailable?: boolean;
+    /**
      * Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
      */
     avatar?: string;
@@ -2183,9 +2219,37 @@ export type CreateBotInput = {
     fallbackModelId?: string;
     instructions?: string;
     /**
+     * Optional built-in Bot template ID to copy instructions from when instructions are omitted.
+     */
+    templateId?: string;
+    /**
      * Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
      */
     avatar?: string;
+};
+
+export type BotTemplate = {
+    id: string;
+    name: string;
+    version: number;
+    summary: string;
+    instructions: string;
+};
+
+export type BotTemplateAction = {
+    action: 'link' | 'unlink' | 'apply';
+    /**
+     * Required for link and apply.
+     */
+    templateId?: string;
+    /**
+     * Required for apply; must match the current built-in template version.
+     */
+    expectedVersion?: number;
+    /**
+     * Required for apply; must match the Bot's current instructionsHash.
+     */
+    expectedInstructionsHash?: string;
 };
 
 /**
@@ -3427,6 +3491,10 @@ export type UpdateTaskErrors = {
      * The request failed.
      */
     404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
     /**
      * The request failed.
      */
@@ -6468,6 +6536,33 @@ export type UpdateProjectResponses = {
 
 export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
 
+export type ListBotTemplatesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/bot-templates';
+};
+
+export type ListBotTemplatesErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListBotTemplatesError = ListBotTemplatesErrors[keyof ListBotTemplatesErrors];
+
+export type ListBotTemplatesResponses = {
+    /**
+     * The built-in Bot templates.
+     */
+    200: {
+        templates: Array<BotTemplate>;
+    };
+};
+
+export type ListBotTemplatesResponse = ListBotTemplatesResponses[keyof ListBotTemplatesResponses];
+
 export type ListBotsData = {
     body?: never;
     path?: never;
@@ -6589,6 +6684,45 @@ export type UpdateBotResponses = {
 };
 
 export type UpdateBotResponse = UpdateBotResponses[keyof UpdateBotResponses];
+
+export type UpdateBotTemplateData = {
+    body: BotTemplateAction;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/template';
+};
+
+export type UpdateBotTemplateErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateBotTemplateError = UpdateBotTemplateErrors[keyof UpdateBotTemplateErrors];
+
+export type UpdateBotTemplateResponses = {
+    /**
+     * The updated bot.
+     */
+    200: Bot;
+};
+
+export type UpdateBotTemplateResponse = UpdateBotTemplateResponses[keyof UpdateBotTemplateResponses];
 
 export type GetBotAvatarImageData = {
     body?: never;

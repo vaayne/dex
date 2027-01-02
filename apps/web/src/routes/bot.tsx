@@ -16,6 +16,7 @@ import { ToolModelSettings } from "../components/tool-model-settings";
 import { Failure, Loading } from "../components/feedback";
 import { FramedPage, Panel, Section } from "../components/page";
 import { Input } from "../components/form";
+import { BotTemplatePanel } from "../components/bot-template";
 import { InstructionsEditor } from "../components/instructions-editor";
 import { Badge } from "../components/ui/badge";
 
@@ -90,6 +91,11 @@ function Bot({ settings }: { settings: Settings }) {
       <ToolModelSettings key={botId} botId={botId} />
       <div id="instructions">
         <Section title="Instructions" caption="Applies to all sessions of this Bot from the next message.">
+          <BotTemplatePanel
+            botId={botId}
+            bot={settings.bot}
+            readOnly={Boolean(settings.bot.settingsReadOnly)}
+          />
           <Panel className="p-1">
             <InstructionsEditor saved={settings.bot} />
           </Panel>

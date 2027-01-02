@@ -34,7 +34,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if b == nil {
 		return nil, errInvalid
 	}
-	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{Workdir: (*tasksvc.Workdir)(b.Workdir),
 		Selection: b.ProjectId, AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
@@ -91,7 +91,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
+	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{Workdir: (*tasksvc.Workdir)(b.Workdir),
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
 		Revision:       rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
@@ -152,6 +152,9 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	out.AcceptanceResult = new(t.AcceptanceResult)
 	out.Review, out.ReviewEntryId = row.Review, nonzero(row.ReviewEntryID)
 
+	if t.RunnerID != "" {
+		out.Workdir = &api.Workdir{RunnerID: t.RunnerID, Path: t.Cwd}
+	}
 	if state := row.State(t); state != "" {
 		out.WorkState = new(api.TaskWorkState(state))
 		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,

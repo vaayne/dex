@@ -21,10 +21,11 @@ import (
 // must hold the writer before it reads a Task and abort the transaction on error.
 // Call Service.Notify only after the transaction commits.
 type Ledger struct {
-	Artifacts    *artifact.Service
-	q            *sqlc.Queries
-	lastEntryID  int64
-	wakeSessions []int64
+	sessionsChanged, workdirChanged bool
+	Artifacts                       *artifact.Service
+	q                               *sqlc.Queries
+	lastEntryID                     int64
+	wakeSessions                    []int64
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -68,6 +69,8 @@ func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry 
 }
 
 type CreateTaskParams struct {
+	Workdir            *Workdir
+	Prepared           *WorkdirChange
 	Selection          db.ProjectChoice
 	AssigneeBotID      string
 	Title              string
@@ -150,6 +153,15 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	})
 	if err != nil {
 		return updated, err
+	}
+	if p.Prepared != nil {
+		if err := p.Prepared.checkRunner(ctx, l.q); err != nil {
+			return updated, err
+		}
+		updated, err = l.q.PinTaskWorkdir(ctx, sqlc.PinTaskWorkdirParams{ID: updated.ID, RunnerID: p.Prepared.RunnerID, Cwd: p.Prepared.Path})
+		if err != nil {
+			return updated, err
+		}
 	}
 	// The creation receipt is written only after this call returns.
 	if actor.sourceID != "" {

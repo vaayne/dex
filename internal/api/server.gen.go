@@ -29,6 +29,7 @@ import (
 	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/prompts"
 	"github.com/vaayne/dex/internal/runner/resources"
 	"github.com/vaayne/dex/internal/session"
 	"github.com/vaayne/dex/internal/task"
@@ -106,6 +107,27 @@ func (e BoardAttentionSessionState) Valid() bool {
 	case BoardAttentionSessionStateQueued:
 		return true
 	case BoardAttentionSessionStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BotTemplateActionAction.
+const (
+	Apply  BotTemplateActionAction = "apply"
+	Link   BotTemplateActionAction = "link"
+	Unlink BotTemplateActionAction = "unlink"
+)
+
+// Valid indicates whether the value is a known member of the BotTemplateActionAction enum.
+func (e BotTemplateActionAction) Valid() bool {
+	switch e {
+	case Apply:
+		return true
+	case Link:
+		return true
+	case Unlink:
 		return true
 	default:
 		return false
@@ -2089,6 +2111,26 @@ type BotRunners struct {
 	Runners []engine.RunnerInfo `json:"runners"`
 }
 
+// BotTemplate defines model for BotTemplate.
+type BotTemplate = prompts.BotTemplate
+
+// BotTemplateAction defines model for BotTemplateAction.
+type BotTemplateAction struct {
+	Action BotTemplateActionAction `json:"action"`
+
+	// ExpectedInstructionsHash Required for apply; must match the Bot's current instructionsHash.
+	ExpectedInstructionsHash *string `json:"expectedInstructionsHash,omitempty"`
+
+	// ExpectedVersion Required for apply; must match the current built-in template version.
+	ExpectedVersion *int `json:"expectedVersion,omitempty"`
+
+	// TemplateId Required for link and apply.
+	TemplateId *string `json:"templateId,omitempty"`
+}
+
+// BotTemplateActionAction defines model for BotTemplateAction.Action.
+type BotTemplateActionAction string
+
 // BoundaryItem defines model for BoundaryItem.
 type BoundaryItem struct {
 	// At The boundary time in milliseconds.
@@ -2340,6 +2382,9 @@ type CreateBotInput struct {
 	// Name The bot name. Trim spaces before validation.
 	Name     string  `json:"name"`
 	Provider *string `json:"provider,omitempty"`
+
+	// TemplateId Optional built-in Bot template ID to copy instructions from when instructions are omitted.
+	TemplateId *string `json:"templateId,omitempty"`
 
 	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
@@ -3985,6 +4030,9 @@ type TaskCreate struct {
 	ProjectId db.ProjectChoice  `json:"projectId,omitempty"`
 	Status    *TaskCreateStatus `json:"status,omitempty"`
 	Title     string            `json:"title"`
+
+	// Workdir Optional initial pinned working environment (Runner and directory).
+	Workdir *Workdir `json:"workdir,omitempty"`
 }
 
 // TaskCreateStatus defines model for TaskCreate.Status.
@@ -4120,6 +4168,9 @@ type TaskSummary struct {
 	UpdatedAt            int64          `json:"updatedAt"`
 	Work                 *TaskWork      `json:"work,omitempty"`
 	WorkState            *TaskWorkState `json:"workState,omitempty"`
+
+	// Workdir Pinned Task working environment (Runner and directory). Omitted when not yet pinned.
+	Workdir *Workdir `json:"workdir,omitempty"`
 }
 
 // TaskUpdate defines model for TaskUpdate.
@@ -4128,6 +4179,9 @@ type TaskUpdate struct {
 	DeliveryAction *TaskUpdateDeliveryAction `json:"deliveryAction,omitempty"`
 	Status         *TaskUpdateStatus         `json:"status,omitempty"`
 	Title          *string                   `json:"title,omitempty"`
+
+	// Workdir Update the Task's pinned working environment separately from status, assignee, or deliveryAction. Supply empty runnerId and path to clear an unstarted ready Task.
+	Workdir *Workdir `json:"workdir,omitempty"`
 }
 
 // TaskUpdateDeliveryAction defines model for TaskUpdate.DeliveryAction.
@@ -4954,6 +5008,9 @@ type SetSessionSettingsJSONRequestBody = SessionSettings
 
 // SetSessionWorkdirJSONRequestBody defines body for SetSessionWorkdir for application/json ContentType.
 type SetSessionWorkdirJSONRequestBody SetSessionWorkdirJSONBody
+
+// UpdateBotTemplateJSONRequestBody defines body for UpdateBotTemplate for application/json ContentType.
+type UpdateBotTemplateJSONRequestBody = BotTemplateAction
 
 // SetToolModelJSONRequestBody defines body for SetToolModel for application/json ContentType.
 type SetToolModelJSONRequestBody = ToolModelSelection
@@ -5823,6 +5880,9 @@ type ServerInterface interface {
 	// (GET /api/board/attention)
 	GetBoardAttention(w http.ResponseWriter, r *http.Request, params GetBoardAttentionParams)
 
+	// (GET /api/bot-templates)
+	ListBotTemplates(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/bots)
 	ListBots(w http.ResponseWriter, r *http.Request)
 
@@ -6005,6 +6065,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/workdir)
 	SetSessionWorkdir(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (PUT /api/bots/{botId}/template)
+	UpdateBotTemplate(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (GET /api/bots/{botId}/tool-models)
 	GetToolModels(w http.ResponseWriter, r *http.Request, botId BotId)
@@ -6751,6 +6814,20 @@ func (siw *ServerInterfaceWrapper) GetBoardAttention(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBoardAttention(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBotTemplates operation middleware
+func (siw *ServerInterfaceWrapper) ListBotTemplates(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBotTemplates(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8821,6 +8898,32 @@ func (siw *ServerInterfaceWrapper) SetSessionWorkdir(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetSessionWorkdir(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateBotTemplate operation middleware
+func (siw *ServerInterfaceWrapper) UpdateBotTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateBotTemplate(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12414,10 +12517,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{projectId}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/projects/{projectId}", wrapper.UpdateProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bot-templates", wrapper.ListBotTemplates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots", wrapper.ListBots)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots", wrapper.CreateBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}", wrapper.GetBot)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}", wrapper.UpdateBot)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/template", wrapper.UpdateBotTemplate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.GetBotAvatarImage)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.PutBotAvatarImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
@@ -13087,6 +13192,46 @@ type GetBoardAttentiondefaultJSONResponse struct {
 }
 
 func (response GetBoardAttentiondefaultJSONResponse) VisitGetBoardAttentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotTemplatesRequestObject struct {
+}
+
+type ListBotTemplatesResponseObject interface {
+	VisitListBotTemplatesResponse(w http.ResponseWriter) error
+}
+
+type ListBotTemplates200JSONResponse struct {
+	Templates []BotTemplate `json:"templates"`
+}
+
+func (response ListBotTemplates200JSONResponse) VisitListBotTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotTemplatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListBotTemplatesdefaultJSONResponse) VisitListBotTemplatesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17185,6 +17330,88 @@ type SetSessionWorkdirdefaultJSONResponse struct {
 }
 
 func (response SetSessionWorkdirdefaultJSONResponse) VisitSetSessionWorkdirResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotTemplateRequestObject struct {
+	BotId string `json:"botId"`
+	Body  *UpdateBotTemplateJSONRequestBody
+}
+
+type UpdateBotTemplateResponseObject interface {
+	VisitUpdateBotTemplateResponse(w http.ResponseWriter) error
+}
+
+type UpdateBotTemplate200JSONResponse Bot
+
+func (response UpdateBotTemplate200JSONResponse) VisitUpdateBotTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotTemplate400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateBotTemplate400JSONResponse) VisitUpdateBotTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotTemplate404JSONResponse Error
+
+func (response UpdateBotTemplate404JSONResponse) VisitUpdateBotTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotTemplate409JSONResponse Error
+
+func (response UpdateBotTemplate409JSONResponse) VisitUpdateBotTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBotTemplatedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateBotTemplatedefaultJSONResponse) VisitUpdateBotTemplateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22915,6 +23142,20 @@ func (response UpdateTask404JSONResponse) VisitUpdateTaskResponse(w http.Respons
 	return err
 }
 
+type UpdateTask409JSONResponse Error
+
+func (response UpdateTask409JSONResponse) VisitUpdateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateTask412JSONResponse Error
 
 func (response UpdateTask412JSONResponse) VisitUpdateTaskResponse(w http.ResponseWriter) error {
@@ -23142,6 +23383,9 @@ type StrictServerInterface interface {
 	// (GET /api/board/attention)
 	GetBoardAttention(ctx context.Context, request GetBoardAttentionRequestObject) (GetBoardAttentionResponseObject, error)
 
+	// (GET /api/bot-templates)
+	ListBotTemplates(ctx context.Context, request ListBotTemplatesRequestObject) (ListBotTemplatesResponseObject, error)
+
 	// (GET /api/bots)
 	ListBots(ctx context.Context, request ListBotsRequestObject) (ListBotsResponseObject, error)
 
@@ -23324,6 +23568,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/workdir)
 	SetSessionWorkdir(ctx context.Context, request SetSessionWorkdirRequestObject) (SetSessionWorkdirResponseObject, error)
+
+	// (PUT /api/bots/{botId}/template)
+	UpdateBotTemplate(ctx context.Context, request UpdateBotTemplateRequestObject) (UpdateBotTemplateResponseObject, error)
 
 	// (GET /api/bots/{botId}/tool-models)
 	GetToolModels(ctx context.Context, request GetToolModelsRequestObject) (GetToolModelsResponseObject, error)
@@ -24041,6 +24288,30 @@ func (sh *strictHandler) GetBoardAttention(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBoardAttentionResponseObject); ok {
 		if err := validResponse.VisitGetBoardAttentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBotTemplates operation middleware
+func (sh *strictHandler) ListBotTemplates(w http.ResponseWriter, r *http.Request) {
+	var request ListBotTemplatesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBotTemplates(ctx, request.(ListBotTemplatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBotTemplates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBotTemplatesResponseObject); ok {
+		if err := validResponse.VisitListBotTemplatesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -25853,6 +26124,39 @@ func (sh *strictHandler) SetSessionWorkdir(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetSessionWorkdirResponseObject); ok {
 		if err := validResponse.VisitSetSessionWorkdirResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateBotTemplate operation middleware
+func (sh *strictHandler) UpdateBotTemplate(w http.ResponseWriter, r *http.Request, botId string) {
+	var request UpdateBotTemplateRequestObject
+
+	request.BotId = botId
+
+	var body UpdateBotTemplateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateBotTemplate(ctx, request.(UpdateBotTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBotTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateBotTemplateResponseObject); ok {
+		if err := validResponse.VisitUpdateBotTemplateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

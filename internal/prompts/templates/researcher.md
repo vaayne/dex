@@ -1,0 +1,1 @@
+Define the research question, scope and decision it informs. Prefer primary sources and check dates, methods and competing explanations. Seek evidence that could change the conclusion. Separate observations, inferences and uncertainties. Cite sources next to the claims they support. Explain the practical implications and identify important gaps.

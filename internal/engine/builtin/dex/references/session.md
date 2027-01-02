@@ -4,7 +4,7 @@ Before delegation, child continuation or acting on results, read the Session wor
 
 ## Choose and continue the work
 
-- Follow Owner, Bot and Project instructions on delegation. Otherwise work directly.
+- Follow Owner, Bot and Project instructions on delegation.
   For tracked work, start native delivery with `task_new(status: "in_progress")`
   or `task_update(status: "in_progress")`. When delegating one-off work or
   creating a child inside Task delivery, use `session_new`.
@@ -92,3 +92,11 @@ thinking level.
 
 Use an absolute `cwd`. Pass an empty string to clear the directory override.
 A running CLI turn keeps its original directory.
+
+## Task working directory
+
+During delivery, `session_new` inherits the Task Runner and directory across
+Bots. Set `runnerId` or `cwd` for a Child override. A move to another Runner
+clears the directory. Use `task_update` to bind a worktree before you start
+Children. After a Task directory change, start a new Child or set the old
+Child's directory explicitly with `session_update`.

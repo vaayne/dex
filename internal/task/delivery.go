@@ -84,47 +84,37 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 		return t, err
 	}
 	// Reuse the earliest linked top-level Session of the current Assignee Bot.
-	conv, err := l.q.TaskDeliverySession(ctx, sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID})
-	created := false
-	if errors.Is(err, sql.ErrNoRows) {
-		created = true
-		// The responsible Session is the only relation to the Task. Its key is a plain chat key.
-		conv, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-			ProjectID: t.ProjectID, BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
-			Title: t.Title, CreatedAt: now,
-		})
-	}
+	candidates, err := l.q.ListTaskDeliverySessions(ctx, sqlc.ListTaskDeliverySessionsParams{TaskID: t.ID, BotID: t.AssigneeBotID})
 	if err != nil {
 		return t, err
+	}
+	if t.RunnerID == "" {
+		w, err := l.initialWorkdir(ctx, t, candidates, sourceID)
+		if err != nil {
+			return t, err
+		}
+		t, err = l.q.PinTaskWorkdir(ctx, sqlc.PinTaskWorkdirParams{ID: t.ID, RunnerID: w.RunnerID, Cwd: w.Path})
+		if err != nil {
+			return t, err
+		}
+	}
+	conv, err := l.reuseDelivery(ctx, t, candidates)
+	if err != nil {
+		return t, err
+	}
+	created := conv.ID == 0
+	if created {
+		conv, err = l.q.CreateDeliverySession(ctx, sqlc.CreateDeliverySessionParams{ProjectID: t.ProjectID, BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(), Title: t.Title, CreatedAt: now, RunnerID: t.RunnerID, Cwd: t.Cwd})
+		if err != nil {
+			return t, err
+		}
+		l.sessionsChanged = true
 	}
 	if created && t.AssigneeBotID == "coordinator" {
 		if err := l.q.BindConvertedDelivery(ctx, sqlc.BindConvertedDeliveryParams{Session: conv.ID, Task: t.ID}); err != nil {
 			return t, err
 		}
 	}
-	if created && !t.ProjectID.Valid && t.Generation == 1 {
-		if sourceID == "" {
-			sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return t, err
-			}
-		}
-		if sourceID != "" {
-			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return t, err
-			}
-			if err == nil {
-				if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
-					return t, err
-				}
-				if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
-					return t, err
-				}
-			}
-		}
-	}
-
 	t, err = l.q.SetTaskResponsibility(ctx, sqlc.SetTaskResponsibilityParams{
 		SessionID: sql.NullInt64{Int64: conv.ID, Valid: true}, ID: t.ID,
 		At: now, NextCheckAt: sql.NullInt64{Int64: now + checkDelay.Milliseconds(), Valid: true},
@@ -254,4 +244,90 @@ func (s *Service) StopDeliverySession(ctx context.Context, botID string, id int6
 		return err
 	})
 	return handled, err
+}
+
+func (l *Ledger) effectiveSessionWorkdir(ctx context.Context, t sqlc.Task, c sqlc.Session) (Workdir, error) {
+	w := Workdir{RunnerID: "local"}
+	if c.RunnerID != "" {
+		return Workdir{c.RunnerID, c.Cwd}, nil
+	}
+	if t.ProjectID.Valid {
+		p, err := l.q.GetProject(ctx, t.ProjectID.String)
+		if err != nil {
+			return w, err
+		}
+		if p.Workdir.Valid {
+			if err := json.Unmarshal([]byte(p.Workdir.String), &w); err != nil {
+				return w, err
+			}
+		}
+	}
+	w.RunnerID = cmp.Or(w.RunnerID, "local")
+	w.Path = cmp.Or(c.Cwd, w.Path)
+	return w, nil
+}
+
+func (l *Ledger) initialWorkdir(ctx context.Context, t sqlc.Task, candidates []sqlc.Session, sourceID string) (Workdir, error) {
+	for _, c := range candidates {
+		history, err := l.q.HasTaskDeliveryHistory(ctx, c.ID)
+		if err != nil {
+			return Workdir{}, err
+		}
+		if history || c.ExecutionID.Valid || c.RunnerID != "" || c.Cwd != "" {
+			return l.effectiveSessionWorkdir(ctx, t, c)
+		}
+	}
+	if !t.ProjectID.Valid && t.Generation == 1 {
+		if sourceID == "" {
+			id, err := l.q.TaskCreationSource(ctx, t.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return Workdir{}, err
+			}
+			sourceID = id
+		}
+		if sourceID != "" {
+			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: t.AssigneeBotID})
+			if err == nil {
+				return Workdir{cmp.Or(prior.RunnerID, "local"), prior.Cwd}, nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return Workdir{}, err
+			}
+		}
+	}
+	return l.effectiveSessionWorkdir(ctx, t, sqlc.Session{})
+}
+
+func (l *Ledger) reuseDelivery(ctx context.Context, t sqlc.Task, candidates []sqlc.Session) (sqlc.Session, error) {
+	for _, c := range candidates {
+		w, err := l.effectiveSessionWorkdir(ctx, t, c)
+		if err != nil {
+			return c, err
+		}
+		if w.RunnerID != t.RunnerID {
+			continue
+		}
+		if w.Path == t.Cwd {
+			if c.RunnerID != "" || c.ExecutionID.Valid {
+				return c, nil
+			}
+			bound, err := l.q.HasCLIBinding(ctx, c.ID)
+			if err != nil || bound {
+				return c, err
+			}
+		} else {
+			if c.AbortPending != 0 {
+				continue
+			}
+			n, err := l.q.CountPendingSession(ctx, c.ID)
+			if err != nil {
+				return c, err
+			}
+			if n != 0 {
+				continue
+			}
+		}
+		return c, l.setLocation(ctx, c, Workdir{t.RunnerID, t.Cwd})
+	}
+	return sqlc.Session{}, nil
 }

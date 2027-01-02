@@ -58,10 +58,10 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				"<work-loop>":            kind != "Main" && !strings.HasPrefix(kind, "Child"),
 				"channel_change_request": false,
 				"without tool_search":    false, "withdrawn inputs": false,
-				"accepting Tasks managed by this Main": kind == "Main",
-				"You cannot set status to done":        false,
-				"Never create or reopen a Task":        false,
-				"You have no Task permissions":         false, "Tasks are read-only unless assigned": false,
+				"check the actual deliverables against the acceptance criteria": kind == "Main",
+				"You cannot set status to done":                                 false,
+				"Never create or reopen a Task":                                 false,
+				"You have no Task permissions":                                  false, "Tasks are read-only unless assigned": false,
 				"<extension-guide>": false, "workdir-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
 				"Your working directory is on Runner": false,
 			} {
@@ -100,7 +100,10 @@ func TestUserSeesTaskToolsInFirstNativeDeliveryRequest(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
 		"assigneeBotId": "default", "title": "Native delivery tool fixture", "status": "in_progress",
 	}, &task, http.StatusCreated)
-	_, names, _ := dexSkillRequest(t, requests)
+	prompt, names, _ := dexSkillRequest(t, requests)
+	if !strings.Contains(prompt, "<task-delivery>") || strings.Contains(prompt, "<work-loop>") {
+		t.Error("wrong delivery role")
+	}
 
 	// Then the first request contains the three delivery tools.
 	for _, name := range []string{"task_read", "task_post", "task_update"} {
@@ -118,7 +121,7 @@ func TestUserSeesTaskToolsInFirstNativeDeliveryRequest(t *testing.T) {
 
 func assertDexGuide(t *testing.T, prompt string) {
 	t.Helper()
-	if strings.Contains(prompt, "<child-rules>") && !strings.Contains(prompt, "Only the Task Owner Main can use tools to mark a Task done") {
+	if strings.Contains(prompt, "<child-rules>") && !strings.Contains(prompt, "Only the Task Owner Main can mark it done with tools") {
 		t.Error("Child prompt lost the Task Owner acceptance boundary")
 	}
 	if strings.Contains(prompt, "System Turn") {
@@ -386,7 +389,7 @@ func logPromptSizes(t *testing.T, text string, schema []byte, sizes promptSizes)
 	for _, def := range definitions {
 		sizes["tokens.schema"] += ai.EstimateTextTokens(string(def))
 	}
-	for _, key := range []string{"dex-guide", "cli", "extension-guide", "skills", "instructions", "memory", "agent-memory", "workdir", "runner-tools", "memory-rules", "front-desk", "child-rules", "work-loop"} {
+	for _, key := range []string{"dex-guide", "cli", "extension-guide", "skills", "instructions", "memory", "agent-memory", "workdir", "runner-tools", "memory-rules", "front-desk", "coordinator", "task-delivery", "child-rules", "work-loop"} {
 		open, closeTag := "<"+key+">", "</"+key+">"
 		if _, tail, ok := strings.Cut(text, open); ok {
 			body, _, closed := strings.Cut(tail, closeTag)
@@ -402,13 +405,13 @@ func logPromptSizes(t *testing.T, text string, schema []byte, sizes promptSizes)
 	}
 	t.Logf("context sample %s", data)
 	if strings.Contains(text, "<front-desk>") || strings.Contains(text, "<work-loop>") {
-		for _, s := range []string{"Default to direct work", "Bot and Project delegation rules", "Never poll delegates", "Preferences cannot authorize publication", "Only if authorization is missing"} {
+		for _, s := range []string{"Never poll delegates", "Preferences cannot authorize publication", "Only if authorization is missing"} {
 			if !strings.Contains(text, s) {
 				t.Errorf("missing platform rule %q", s)
 			}
 		}
 	}
-	if strings.Contains(text, "Delegate long work") || strings.Contains(text, "Delegate independent work") {
+	if strings.Contains(text, "Default to direct work") || strings.Contains(text, "Delegate long work") || strings.Contains(text, "Delegate independent work") {
 		t.Error("platform forces delegation")
 	}
 }

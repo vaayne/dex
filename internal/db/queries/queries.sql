@@ -41,8 +41,17 @@ WHERE s.status = 'pending'
 GROUP BY c.bot_id;
 
 -- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, created_at, template_id, template_version, template_hash)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: UpdateBotTemplate :one
+UPDATE bots SET
+    instructions = @instructions,
+    template_id = @template_id,
+    template_version = @template_version,
+    template_hash = @template_hash
+WHERE id = @id
 RETURNING *;
 
 -- name: EnsureSession :one
@@ -74,8 +83,13 @@ RETURNING *;
 -- name: CreateRelatedSession :one
 -- A child has a parent; a fork has forked_from and keeps the parent of its source.
 -- Only a fork with copied history starts with a native execution.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at, project_id)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at, project_id, workdir_explicit)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: CreateDeliverySession :one
+INSERT INTO sessions (id, bot_id, channel_key, title, runner_id, cwd, created_at, project_id)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), @bot_id, @channel_key, @title, @runner_id, @cwd, @created_at, @project_id)
 RETURNING *;
 
 -- name: SetFirstSessionTitle :exec
@@ -530,6 +544,11 @@ RETURNING allowed_users;
 -- name: CountPendingSession :one
 SELECT count(*) FROM submissions WHERE session_id = ? AND status = 'pending';
 
+-- name: CountPendingSessionExcluding :one
+SELECT count(*) FROM submissions
+WHERE session_id = @session_id AND status = 'pending'
+  AND id NOT IN (SELECT value FROM json_each(@exclude_ids));
+
 -- name: CountQueuedSession :one
 SELECT count(*) FROM submissions WHERE session_id = ? AND status = 'pending' AND admitted_at IS NULL;
 
@@ -548,6 +567,9 @@ WHERE c.abort_pending = 1;
 
 -- name: SetSessionLocation :exec
 UPDATE sessions SET runner_id = ?, cwd = ? WHERE id = ? AND bot_id = ?;
+
+-- name: SetSessionLocationExplicit :exec
+UPDATE sessions SET runner_id = @runner_id, cwd = @cwd, workdir_explicit = @workdir_explicit WHERE id = @id AND bot_id = @bot_id;
 
 -- name: SetSessionCwd :exec
 UPDATE sessions SET cwd = ? WHERE id = ? AND bot_id = ?;

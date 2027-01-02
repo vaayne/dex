@@ -371,7 +371,8 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			if mode == "offline" {
 				first += cliSystemPrompt(t, workdir)
 			}
-			if strings.Count(first, "unified-bot-marker") != 1 || !strings.Contains(first, "front desk") || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
+			hasMainRole := strings.Contains(first, "<front-desk>") || strings.Contains(first, "front desk")
+			if strings.Count(first, "unified-bot-marker") != 1 || !hasMainRole || !strings.Contains(first, "Respect Stop until the Owner authorizes resumption.") || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
 				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)
 			}
 			if mode != "legacy" {

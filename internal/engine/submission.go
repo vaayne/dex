@@ -308,7 +308,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 	// but attachments must wait until they can be staged there.
 	// A lease stays valid while its machine is offline, so check the machine here
 	// without waiting: the input stays in business storage until the machine is back.
-	if waits := target.ID == "" || len(input.Attachments) > 0 || input.RequireRunner; waits {
+	if waits := target.ID == "" || len(input.Attachments) > 0 || input.RequireRunner || input.Cwd != ""; waits {
 		if envErr == nil && envs.status(ctx, target.ID) == "offline" {
 			envErr = fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
 		}
@@ -320,6 +320,9 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, input *Input) (string,
 		return "", ErrNoModel
 	}
 	if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+		return "", err
+	}
+	if err := a.validateWorkdir(ctx, ref.BotID, target.ID, input.Cwd); err != nil {
 		return "", err
 	}
 	if target.Files != nil {
@@ -429,8 +432,8 @@ func (a *Bots) clearMissingThinking(input *Input) {
 	}
 }
 
-// An action keeps the saved selection unless it switches from CLI.
-func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) error {
+// Continue refreshes the Session role. Compact keeps the saved selection unless it switches from CLI.
+func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, refresh bool) error {
 	defer warnSlow(ref, "configure_api").Stop()
 	a.clearMissingThinking(&input)
 	key, err := a.executionKey(ctx, ref)
@@ -450,7 +453,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 		if err != nil {
 			return nil, err
 		}
-		if hasCLIExtension(&state) {
+		if refresh || hasCLIExtension(&state) {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 			if err := checkIdleIn(tx, id); err != nil {
 				return nil, err
@@ -650,4 +653,29 @@ func runInputIDsForAnswer(scanner entryScanner, convID durable.ConversationID, a
 		reversed[i], reversed[j] = reversed[j], reversed[i]
 	}
 	return reversed, nil
+}
+
+// ProbeWorkdir checks connectivity even when the Task uses the Runner workspace.
+func (a *Bots) ProbeWorkdir(ctx context.Context, botID, runnerID, raw string) (string, error) {
+	var path string
+	err := a.withRunner(ctx, botID, runnerID, func(h runner.Handle) error {
+		if envs := a.environments(botID); envs != nil && envs.status(ctx, runnerID) == "offline" {
+			return errors.Join(runner.ErrUnavailable, outbound.ErrOffline)
+		}
+		var err error
+		path, err = runner.ResolveWorkdirPath(ctx, h, raw)
+		return err
+	})
+	return path, err
+}
+
+func (a *Bots) validateWorkdir(ctx context.Context, botID, runnerID, cwd string) error {
+	if cwd == "" {
+		return nil
+	}
+	_, err := a.ProbeWorkdir(ctx, botID, runnerID, cwd)
+	if errors.Is(err, runner.ErrInvalidPath) {
+		return errors.Join(ErrInvalidInput, err)
+	}
+	return err
 }

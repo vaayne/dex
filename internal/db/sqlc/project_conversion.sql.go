@@ -11,7 +11,7 @@ import (
 )
 
 const activeProfileByKey = `-- name: ActiveProfileByKey :one
-SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar FROM active_profiles WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id, context_window, primary_notification_target, thinking_level, avatar, template_id, template_version, template_hash FROM active_profiles WHERE id = ?
 `
 
 func (q *Queries) ActiveProfileByKey(ctx context.Context, id string) (ActiveProfile, error) {
@@ -30,6 +30,9 @@ func (q *Queries) ActiveProfileByKey(ctx context.Context, id string) (ActiveProf
 		&i.PrimaryNotificationTarget,
 		&i.ThinkingLevel,
 		&i.Avatar,
+		&i.TemplateID,
+		&i.TemplateVersion,
+		&i.TemplateHash,
 	)
 	return i, err
 }
@@ -565,7 +568,7 @@ func (q *Queries) GetConversion(ctx context.Context, requestID string) (ProjectC
 }
 
 const getExecutionProfile = `-- name: GetExecutionProfile :one
-SELECT e.id, e.name, e.model_provider, e.model_id, e.instructions, e.created_at, e.fallback_provider, e.fallback_model_id, e.context_window, e.primary_notification_target, e.thinking_level, e.avatar FROM execution_profiles e JOIN project_storage p ON p.storage_key=e.id WHERE e.id = ?
+SELECT e.id, e.name, e.model_provider, e.model_id, e.instructions, e.created_at, e.fallback_provider, e.fallback_model_id, e.context_window, e.primary_notification_target, e.thinking_level, e.avatar, e.template_id, e.template_version, e.template_hash FROM execution_profiles e JOIN project_storage p ON p.storage_key=e.id WHERE e.id = ?
 `
 
 func (q *Queries) GetExecutionProfile(ctx context.Context, id string) (ExecutionProfile, error) {
@@ -584,12 +587,15 @@ func (q *Queries) GetExecutionProfile(ctx context.Context, id string) (Execution
 		&i.PrimaryNotificationTarget,
 		&i.ThinkingLevel,
 		&i.Avatar,
+		&i.TemplateID,
+		&i.TemplateVersion,
+		&i.TemplateHash,
 	)
 	return i, err
 }
 
 const getProfileSession = `-- name: GetProfileSession :one
-SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.project_id FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id
+SELECT s.id, s.bot_id, s.channel_key, s.execution_id, s.created_at, s.title, s.model_provider, s.model_id, s.thinking_level, s.abort_pending, s.cwd, s.forked_from, s.parent_id, s.runner_id, s.seen_at, s.project_id, s.workdir_explicit FROM sessions s LEFT JOIN session_storage b ON b.session_id=s.id
 LEFT JOIN project_storage p ON p.storage_key=b.storage_key AND p.project_id=b.project_id
 WHERE s.channel_key=?1 AND ((s.bot_id=?2 AND s.project_id IS NULL)
  OR (s.bot_id='coordinator' AND s.project_id=p.project_id AND p.storage_key=?2))
@@ -620,6 +626,7 @@ func (q *Queries) GetProfileSession(ctx context.Context, arg GetProfileSessionPa
 		&i.RunnerID,
 		&i.SeenAt,
 		&i.ProjectID,
+		&i.WorkdirExplicit,
 	)
 	return i, err
 }
@@ -913,9 +920,9 @@ func (q *Queries) StopConversion(ctx context.Context, arg StopConversionParams) 
 const transferExecutionProfile = `-- name: TransferExecutionProfile :execrows
 UPDATE execution_profiles SET
     (name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id,
-     context_window, thinking_level, avatar) =
+     context_window, thinking_level, avatar, template_id, template_version, template_hash) =
     (SELECT name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id,
-     context_window, thinking_level, avatar FROM bots WHERE bots.id = ?1)
+     context_window, thinking_level, avatar, template_id, template_version, template_hash FROM bots WHERE bots.id = ?1)
 WHERE execution_profiles.id = ?1
 `
 

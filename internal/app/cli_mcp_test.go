@@ -423,9 +423,9 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			}
 			for marker, present := range map[string]bool{
 				"<front-desk>": kind == "Main", "<work-loop>": kind != "Main" && !child, "<child-rules>": child,
-				"unified-bot-fixture":                  true,
-				"accepting Tasks managed by this Main": kind == "Main",
-				"withdrawn inputs":                     false, "Use call_tool with an exact tool name": true,
+				"unified-bot-fixture": true,
+				"check the actual deliverables against the acceptance criteria": kind == "Main",
+				"withdrawn inputs": false, "Use call_tool with an exact tool name": true,
 				"Each entry is one bullet": false, "Available Dex tools:": false,
 				"shared-memory-fixture-marker": true, "agent-memory-fixture-marker": true, "workdir-fixture-marker": false,
 			} {

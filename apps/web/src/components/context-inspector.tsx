@@ -57,7 +57,7 @@ export function ContextInspector({ botId, sessionId }: { botId: string; sessionI
   return <SnapshotList key={query.data.snapshots[0].id} snapshots={query.data.snapshots} />;
 }
 
-function SnapshotList({ snapshots }: { snapshots: ContextSnapshot[] }) {
+export function SnapshotList({ snapshots }: { snapshots: ContextSnapshot[] }) {
   const [index, setIndex] = useState(0);
   const [view, setView] = useState<"sections" | "tools">("sections");
   const current = snapshots[index];
@@ -124,9 +124,7 @@ function SnapshotList({ snapshots }: { snapshots: ContextSnapshot[] }) {
                   <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
                     <span className="flex flex-wrap items-center gap-x-1 font-medium">
                       {row.name}
-                      {row.name === "Dex guide" && row.content && (
-                        <ChevronRight className="size-3 group-aria-expanded:rotate-90" />
-                      )}
+                      {row.content && <ChevronRight className="size-3 group-aria-expanded:rotate-90" />}
                     </span>
                     <span className="font-normal text-muted-foreground">
                       {row.source} · {row.dynamic ? "Dynamic" : "Resident"}
@@ -140,7 +138,7 @@ function SnapshotList({ snapshots }: { snapshots: ContextSnapshot[] }) {
               return (
                 // oxlint-disable-next-line react/no-array-index-key -- Redacted sections can share a label. The snapshot is immutable.
                 <li key={i}>
-                  {row.name === "Dex guide" && row.content ? (
+                  {row.content ? (
                     <Collapsible>
                       <CollapsibleTrigger
                         render={

@@ -11,13 +11,19 @@ submission through the same queue. The producer, kind and parent reference
 identify the source. A wake can inherit a Web or channel route without becoming
 a user request. A tool must still check the route and the live receipt where required.
 
-Bot Main and Project Main both use front-desk guidance on native and
-Connected CLI turns. They verify evidence against Task criteria and use
-`task_post` to request changes. Offline CLI keeps the short Main role without
-tool instructions. Ordinary Project chats and Task delivery sessions keep
-the Work role. Child guidance takes priority and directs replies to the
-immediate parent. Only the responsible Task Session receives the current
-decision brief. Each Automation input carries
+Platform role prompts live in the embedded `internal/prompts` package so
+Native runs, Connected CLI sessions, and Context Inspector use a single source.
+Mutually exclusive role sections select guidance by Session identity: Bot Main
+uses `front-desk`; Project Main uses `front-desk` plus `coordinator`; active
+responsible Task delivery uses `task-delivery`; child Sessions use
+`child-rules`; and ordinary standalone chats use `work-loop`. Offline CLI keeps
+the short tool-free Main role (adding `coordinator` only on Project Main) and
+selects `child-rules`, `task-delivery`, or `work-loop` for other roles. Project
+memory scope rules live in `<memory-rules>` rather than `<instructions>`, while
+user-configured Bot and Project instructions stay intact without text parsing or
+stripping. Continuing a Session refreshes its role extensions so stopping
+delivery does not leave `task-delivery` active. Only the responsible Task
+Session receives the current decision brief. Each Automation input carries
 its own reporting rules. It cannot ask questions or notify the Owner directly.
 A local CLI without a Dex bridge keeps the role and trust rules. It cannot
 submit a report, so the run fails. A remote working directory requires a bridge.
@@ -172,10 +178,12 @@ transcript order. Neither ID identifies a final provider request. The harness
 saves changes before request hooks. External CLI contents remain unknown.
 System and tool schema estimates use the same counters as the summary before
 usage scaling. Unchanged compares a section with the previous snapshot.
-Only an exact match for the public built-in guide can expand. Other text,
-custom tool names and definitions stay private. Source labels list possible
-settings and standard filenames. They never include private paths or values.
-The inspector stores no new text.
+Only an exact full-section match for the public built-in guide or an embedded
+role prompt (`front-desk`, `coordinator`, `work-loop`, `task-delivery`,
+`child-rules`) can expand. Other text, custom instructions, memory, custom tool
+names, and definitions stay private. Source labels list possible settings and
+standard filenames. They never include private paths or values. The inspector
+stores no new text.
 
 The original [desktop](../assets/context-desktop-before.png) and
 [phone](../assets/context-phone-before.png) panels show the previous entry.

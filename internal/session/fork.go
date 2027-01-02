@@ -150,8 +150,15 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if _, err := validRunner(runner.ResolveID(ctx, s.q, to)); err != nil {
 		return sqlc.Session{}, err
 	}
+	if from == to {
+		if err := checkInheritedTaskWorkdir(ctx, s.q, conv); err != nil {
+			return sqlc.Session{}, err
+		}
+	}
+	explicit := conv.WorkdirExplicit
 	cwd := conv.Cwd
 	if from != to {
+		explicit = 1
 		cwd = ""
 	}
 	// The copied history can end before an earlier move of the source. Then it last ran in the
@@ -193,12 +200,20 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		if err != nil {
 			return sqlc.Session{}, err
 		}
+		if from == to {
+			if err := checkInheritedTaskWorkdir(ctx, q, current); err != nil {
+				return sqlc.Session{}, err
+			}
+			if current.Cwd != conv.Cwd || current.RunnerID != conv.RunnerID || current.WorkdirExplicit != conv.WorkdirExplicit {
+				return sqlc.Session{}, errLocationChanged
+			}
+		}
 		if current.ParentID != conv.ParentID {
 			return sqlc.Session{}, ErrTaskConflict
 		}
 		fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			ProjectID: conv.ProjectID, BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
-			ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID,
+			ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID, WorkdirExplicit: explicit,
 			ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
 			CreatedAt: s.now().UnixMilli(),
 		})

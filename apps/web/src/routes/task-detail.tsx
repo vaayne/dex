@@ -24,6 +24,7 @@ import {
   listArtifactVersionsOptions,
   listBotsOptions,
   listProjectsOptions,
+  listRunnersOptions,
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import {
@@ -53,6 +54,7 @@ import { DraftAttachment, MessageAttachments } from "../components/message-attac
 import { MarkdownBody } from "../components/markdown-body";
 import { FramedPage, HeaderBreadcrumb, InsetCard } from "../components/page";
 import { VersionCard } from "../components/bot/version-card";
+import { projectRunnerChoices, runnerName, WorkdirDialog } from "../components/workdir";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -159,21 +161,21 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
   const [dirty, setDirty] = useState(false);
 
   const patchTask = useMutation({
-    mutationFn: async (changes: TaskUpdate) => {
+    mutationFn: async ({ changes, revision }: { changes: TaskUpdate; revision?: number }) => {
       const { error, response } = await updateTask({
         path: { taskKey: task.key },
-        headers: { "If-Match": task.revision },
+        headers: { "If-Match": revision ?? task.revision },
         body: changes,
       });
 
-      if (response?.status === 412 || response?.status === 409) {
+      if (response?.status === 412) {
         await invalidateTasks(client);
         throw new TaskConflict("This task changed before your update. Please try again.");
       }
 
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: (_, { status }) => {
+    onSuccess: (_, { changes: { status } }) => {
       if (status === "in_progress") playHaptic("medium");
 
       if (status === "done") playHaptic("success");
@@ -198,14 +200,14 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
           <DropdownMenuItem
             variant="destructive"
             disabled={patchTask.isPending}
-            onClick={() => patchTask.mutate({ status: "cancelled" })}
+            onClick={() => patchTask.mutate({ changes: { status: "cancelled" } })}
           >
             Cancel task
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem
             disabled={patchTask.isPending}
-            onClick={() => patchTask.mutate({ status: "in_progress" })}
+            onClick={() => patchTask.mutate({ changes: { status: "in_progress" } })}
           >
             Reopen task
           </DropdownMenuItem>
@@ -221,7 +223,7 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
         pending={patchTask.isPending}
         onClose={() => setDialog(null)}
         onSave={async (nextTitle) => {
-          await patchTask.mutateAsync({ title: nextTitle });
+          await patchTask.mutateAsync({ changes: { title: nextTitle } });
           setDialog(null);
         }}
       />
@@ -235,8 +237,10 @@ function TaskWorkspace({ detail, bots: allBots }: { detail: TaskDetail; bots: Bo
         ownerName={task.projectId ? "Project Main" : `${botOf(task.ownerBotId).name} Main`}
         bots={bots}
         latestSession={latestSession}
+        sessions={detail.sessions}
+        projectWorkdir={project?.workdir}
         pending={dirty || patchTask.isPending}
-        onPatch={(changes) => patchTask.mutate(changes)}
+        onPatch={(changes, revision) => patchTask.mutateAsync({ changes, revision })}
       />
 
       {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
@@ -315,12 +319,40 @@ function statusDotClass(status: TaskStatus) {
   return "size-2 shrink-0 rounded-full bg-muted-foreground/40";
 }
 
-function TaskPropertyStrip({
+export function taskWorkdirAvailability(task: TaskSummary, sessions: TaskSession[]) {
+  const activeWork =
+    sessions.some((session) => session.state === "running") ||
+    task.workState === "working" ||
+    task.workState === "deciding" ||
+    task.workState === "queued" ||
+    Boolean(
+      task.work &&
+      (task.work.decisions > 0 || task.work.workers > 0 || task.work.queued > 0 || task.work.processes > 0),
+    );
+
+  const closed = isClosed(task.status);
+
+  const reason = closed
+    ? "Closed Tasks keep their working environment read-only."
+    : activeWork
+      ? "Stop running work before changing the Task working environment."
+      : undefined;
+
+  return {
+    disabled: closed || activeWork,
+    reason,
+    clearable: task.status === "ready" && !task.responsibleSessionId && sessions.length === 0,
+  };
+}
+
+export function TaskPropertyStrip({
   task,
   assignee,
   ownerName,
   bots,
   latestSession,
+  sessions,
+  projectWorkdir,
   pending,
   onPatch,
 }: {
@@ -329,12 +361,27 @@ function TaskPropertyStrip({
   ownerName: string;
   bots: Bot[];
   latestSession?: TaskSession;
+  sessions: TaskSession[];
+  projectWorkdir?: TaskSummary["workdir"];
   pending: boolean;
-  onPatch: (changes: TaskUpdate) => void;
+  onPatch: (changes: TaskUpdate, revision?: number) => Promise<void>;
 }) {
+  const client = useQueryClient();
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [confirmForceClose, setConfirmForceClose] = useState(false);
+  const [workdirRevision, setWorkdirRevision] = useState<number | null>(null);
+  const workdirTrigger = useRef<HTMLButtonElement>(null);
+  const runners = useQuery(listRunnersOptions());
+  const runnerChoices = projectRunnerChoices(runners.data?.runners);
+  const workdirAvailability = taskWorkdirAvailability(task, sessions);
+
+  const workdirLabel = task.workdir
+    ? `${runnerName(task.workdir.runnerId, runnerChoices)}${task.workdir.path ? ` · ${task.workdir.path}` : ""}`
+    : task.projectId
+      ? "Project default"
+      : "Not pinned yet";
+
   useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
   const validNext = nextStatuses(task.status);
@@ -419,6 +466,23 @@ function TaskPropertyStrip({
           </PopoverContent>
         </Popover>
 
+        <Button
+          ref={workdirTrigger}
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn(pillClass, "min-w-0 max-w-full")}
+          aria-label={`Task working environment: ${workdirLabel}`}
+          aria-describedby={workdirAvailability.reason ? `task-workdir-hint-${task.key}` : undefined}
+          title={workdirAvailability.reason ?? workdirLabel}
+          disabled={pending || workdirAvailability.disabled}
+          onClick={() => setWorkdirRevision(task.revision)}
+        >
+          <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="text-muted-foreground">Environment</span>
+          <span className="min-w-0 truncate">{workdirLabel}</span>
+        </Button>
+
         {task.responsibleSessionId ? (
           <>
             <span aria-hidden className="mx-0.5 hidden h-4 w-px bg-border sm:inline-block" />
@@ -466,6 +530,12 @@ function TaskPropertyStrip({
         </span>
       </div>
 
+      {workdirAvailability.reason ? (
+        <p id={`task-workdir-hint-${task.key}`} className="text-xs text-muted-foreground">
+          {workdirAvailability.reason}
+        </p>
+      ) : null}
+
       {confirmForceClose ? (
         <div
           role="alert"
@@ -501,6 +571,46 @@ function TaskPropertyStrip({
             <span className="tabular-nums">Next check: {new Date(task.nextCheckAt).toLocaleString()}</span>
           ) : null}
         </div>
+      ) : null}
+
+      {workdirRevision !== null ? (
+        <WorkdirDialog
+          mode="task"
+          botId={task.assigneeBotId}
+          workdir={task.workdir ?? { runnerId: "", path: "" }}
+          projectWorkdir={projectWorkdir}
+          locked={Boolean(task.responsibleSessionId)}
+          clearable={workdirAvailability.clearable}
+          mutationKey={["updateTaskWorkdir", task.key]}
+          finalFocus={() => workdirTrigger.current}
+          onSave={async (next) => {
+            try {
+              await onPatch({ workdir: next }, workdirRevision);
+            } catch (err) {
+              if (err instanceof TaskConflict) {
+                const fresh = await client.fetchQuery({
+                  ...getTaskOptions({ path: { taskKey: task.key } }),
+                  staleTime: 0,
+                });
+
+                setWorkdirRevision(fresh.task.revision);
+
+                const latest = fresh.task.workdir
+                  ? `${runnerName(fresh.task.workdir.runnerId, runnerChoices)}${fresh.task.workdir.path ? ` · ${fresh.task.workdir.path}` : ""}`
+                  : fresh.task.projectId
+                    ? "Project default"
+                    : "Not pinned yet";
+
+                throw new TaskConflict(
+                  `This task changed before your update (latest: ${latest}). Review your selection and click Apply again to confirm.`,
+                );
+              }
+
+              throw err;
+            }
+          }}
+          onClose={() => setWorkdirRevision(null)}
+        />
       ) : null}
     </div>
   );

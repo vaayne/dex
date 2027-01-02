@@ -15,6 +15,8 @@ import (
 // Patch changes the fields that are not nil.
 type Patch struct {
 	Name, Instructions, Avatar, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
+	// TemplateID optionally links a built-in Bot template on create.
+	TemplateID *string
 }
 
 func applyPatch(a *Bot, p Patch) {
@@ -147,14 +149,21 @@ func (t *Tools) list(ctx context.Context, c engine.TaskContext) ([]Info, error) 
 	for _, row := range rows {
 		running[row.BotID] = row.Sessions
 	}
-	out := make([]Info, len(bots))
-	for i, a := range bots {
-		out[i] = botInfo(a)
-		out[i].Instructions, _, _ = strings.Cut(strings.TrimSpace(a.Instructions), "\n")
+	out := make([]Info, 0, len(bots))
+	for _, a := range bots {
+		// The shared Coordinator is read-only and managed by Projects; hide it
+		// from bot_list so tools never try to reassign work to it. ListBots,
+		// resolveBot, and Task routing still see it.
+		if a.SettingsReadOnly {
+			continue
+		}
+		info := botInfo(a)
+		info.Instructions, _, _ = strings.Cut(strings.TrimSpace(a.Instructions), "\n")
 		// Not Activity.ActiveSessions: that sidebar count leaves Main out, and bot_delete refuses
 		// a bot that has any pending input.
 		n := running[a.ID]
-		out[i].RunningSessions = &n
+		info.RunningSessions = &n
+		out = append(out, info)
 	}
 	return out, nil
 }
@@ -188,6 +197,7 @@ func (t *Tools) create(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	created, err := t.Bots.CreateBot(ctx, Patch{
 		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
+		TemplateID: p.TemplateID,
 	})
 	return botInfo(created), err
 }

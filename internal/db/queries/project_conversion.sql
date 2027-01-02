@@ -31,9 +31,9 @@ SELECT EXISTS (
 -- name: TransferExecutionProfile :execrows
 UPDATE execution_profiles SET
     (name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id,
-     context_window, thinking_level, avatar) =
+     context_window, thinking_level, avatar, template_id, template_version, template_hash) =
     (SELECT name, model_provider, model_id, instructions, created_at, fallback_provider, fallback_model_id,
-     context_window, thinking_level, avatar FROM bots WHERE bots.id = @source)
+     context_window, thinking_level, avatar, template_id, template_version, template_hash FROM bots WHERE bots.id = @source)
 WHERE execution_profiles.id = @source;
 
 -- name: TransferProjectMain :execrows

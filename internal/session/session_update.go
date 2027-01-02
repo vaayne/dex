@@ -70,10 +70,10 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 			return UpdateResult{}, err
 		}
 	}
-	var location ScheduledWorkdir
+	var location workdirEdit
 	out := UpdateResult{Session: strconv.FormatInt(target.ID, 10), Message: "Changes apply to inputs admitted after this change."}
 	if a.Cwd != nil {
-		location, err = workdirTarget(ctx, s.q, target)
+		location, err = editTarget(ctx, s.q, target)
 		if err != nil {
 			return UpdateResult{}, err
 		}
@@ -113,7 +113,7 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		return UpdateResult{}, err
 	}
 	if out.Cwd != nil {
-		if err := saveWorkdir(ctx, q, target.BotID, target.ID, target.RunnerID, *out.Cwd, location); err != nil {
+		if err := s.saveWorkdir(ctx, q, target.BotID, target.ID, target.RunnerID, *out.Cwd, location, r); err != nil {
 			return UpdateResult{}, err
 		}
 		current.Cwd = *out.Cwd

@@ -46,8 +46,8 @@ SELECT EXISTS (
       )))
 );
 
--- name: TaskDeliverySession :one
--- The earliest linked top-level Session of the current Assignee Bot.
+-- name: ListTaskDeliverySessions :many
+-- All linked top-level Sessions of the current Assignee Bot, oldest link first.
 SELECT c.* FROM task_sessions s JOIN sessions c ON c.id = s.session_id
 WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
   AND c.project_id IS (SELECT project_id FROM tasks WHERE id = s.task_id)
@@ -55,8 +55,10 @@ WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
       SELECT 1 FROM submissions fork JOIN task_inputs i ON i.submission_id = fork.id
       WHERE fork.session_id = c.id AND fork.session_sender_id IS NOT NULL
   )
-ORDER BY s.linked_at, c.id
-LIMIT 1;
+ORDER BY s.linked_at, c.id;
+
+-- name: HasCLIBinding :one
+SELECT EXISTS(SELECT 1 FROM cli_bindings WHERE session_id = ?);
 
 -- name: StopSupersededTaskInputs :execrows
 -- Fence pending receipts bound to older Task generations. Keep task_inputs and
@@ -106,6 +108,30 @@ SELECT
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id NOT IN (SELECT value FROM json_each(@exclude_ids));
+
+-- name: CountTaskTreePendingWork :one
+-- Pending submissions, pending aborts, and active command processes on the responsible Session,
+-- sessions bound to the current Task generation, and all descendant child Sessions.
+WITH RECURSIVE tree(id) AS (
+  SELECT CAST(@session_id AS INTEGER)
+  UNION
+  SELECT i_s.session_id FROM task_inputs i
+  JOIN submissions i_s ON i_s.id = i.submission_id
+  WHERE i.task_id = @task_id AND i.generation = @generation
+  UNION
+  SELECT c.id FROM sessions c JOIN tree t ON c.parent_id = t.id
+)
+SELECT CAST(
+  (SELECT count(*) FROM submissions s
+   WHERE s.session_id IN (SELECT id FROM tree)
+     AND s.status = 'pending'
+     AND s.id NOT IN (SELECT value FROM json_each(@exclude_ids)))
+  + (SELECT count(*) FROM sessions c
+     WHERE c.id IN (SELECT id FROM tree) AND c.abort_pending <> 0)
+  + (SELECT count(*) FROM monitors m
+     WHERE m.session_id IN (SELECT id FROM tree)
+       AND m.kind = 'command' AND m.state IN ('starting', 'running'))
+AS INTEGER);
 
 -- name: ListTaskWaitMonitors :many
 SELECT m.* FROM monitors m

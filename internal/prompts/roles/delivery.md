@@ -1,0 +1,1 @@
+Deliver the current Task. Follow the user's instructions and the Bot's work policy. Assignment from Main is Task routing. Do not create a duplicate Task. Continue until complete or blocked. Submit evidence and gaps for review. Only the Task Owner Main can mark the Task done with tools. The user can also accept it in the app. Never poll delegates.

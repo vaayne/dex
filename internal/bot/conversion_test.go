@@ -684,3 +684,46 @@ func TestConversionPreservesTaskOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestConversionPreservesBotTemplateLink(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	q := sqlc.New(conn)
+	s := bot.New(q, conn, new(sync.Mutex), nil)
+	// Given a Bot created from the built-in assistant template.
+	created, err := s.CreateBot(ctx, bot.Patch{Name: new("Templated"), TemplateID: new("assistant")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := q.GetBot(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source.TemplateID != "assistant" || source.TemplateVersion == 0 || source.TemplateHash == "" {
+		t.Fatalf("source link: %+v", source)
+	}
+	// When the Bot converts into a Project.
+	p, err := s.PreviewConversion(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfirmConversion(ctx, created.ID, uuid.NewV7().String(), p.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResumeConversions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Then the execution profile keeps the template link untouched.
+	profile, err := q.GetExecutionProfile(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.TemplateID != source.TemplateID || profile.TemplateVersion != source.TemplateVersion || profile.TemplateHash != source.TemplateHash || profile.Instructions != source.Instructions {
+		t.Fatalf("profile link lost: source=%+v profile=%+v", source, profile)
+	}
+}

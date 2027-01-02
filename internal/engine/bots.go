@@ -982,7 +982,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool, store durabl
 		loaded.Extension, a.memory.Extension(botID, cliTools, loaded.Vault),
 		{Name: "workdir-context", Sections: []*durable.PromptSection{files.workdirSection()}},
 		runnerCoding,
-		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationID) (string, error) {
+		a.memory.memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationID) (string, error) {
 			owner, err := a.owner(ctx, id)
 			if err != nil {
 				return "", err
@@ -1417,8 +1417,11 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if err != nil {
 		return nil, err
 	}
+	if err := a.validateWorkdir(ctx, key, input.RunnerID, input.Cwd); err != nil {
+		return nil, err
+	}
 	// The user can choose another model after a model error; the continued run uses it.
-	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input, true); err != nil {
 		return nil, err
 	}
 	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestID: &requestID})
@@ -1449,7 +1452,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	}
 	defer release()
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := a.configureAPI(ctx, ref, conversation, input); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
 		return err
 	}
 	key, err := a.executionKey(ctx, ref)
@@ -2008,13 +2011,7 @@ func (a *Bots) ResolveWorkdirPath(ctx context.Context, botID, runnerID, raw stri
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
-	var resolved string
-	err := a.withRunner(ctx, botID, runnerID, func(h runner.Handle) error {
-		var err error
-		resolved, err = runner.ResolveWorkdirPath(ctx, h, raw)
-		return err
-	})
-	return resolved, err
+	return a.ProbeWorkdir(ctx, botID, runnerID, raw)
 }
 
 // FilterWorkdirPaths keeps up to limit existing directory paths from paths inside an environment of the bot.

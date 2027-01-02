@@ -164,6 +164,7 @@ paths:
               schema: { $ref: "#/components/schemas/TaskSummary" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
 
   /api/tasks/{taskKey}/entries:
@@ -1910,6 +1911,24 @@ paths:
               schema: { $ref: "#/components/schemas/Project" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bot-templates:
+    get:
+      operationId: listBotTemplates
+      description: List built-in versioned Bot templates.
+      responses:
+        "200":
+          description: The built-in Bot templates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items: { $ref: "#/components/schemas/BotTemplate" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots:
     get:
       operationId: listBots
@@ -1976,6 +1995,31 @@ paths:
               schema: { $ref: "#/components/schemas/Bot" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/template:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: updateBotTemplate
+      description: Link, unlink, or explicitly apply a built-in versioned Bot template.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BotTemplateAction" }
+      responses:
+        "200":
+          description: The updated bot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bot" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/avatar-image:
@@ -4673,6 +4717,10 @@ components:
         review: { $ref: "#/components/schemas/TaskReview" }
         workState: { $ref: "#/components/schemas/TaskWorkState" }
         work: { $ref: "#/components/schemas/TaskWork" }
+        workdir:
+          allOf:
+            - $ref: "#/components/schemas/Workdir"
+          description: Pinned Task working environment (Runner and directory). Omitted when not yet pinned.
     TaskSession:
       type: object
       description: A Session linked to a Task as history. The state is the outcome of its latest parent turn.
@@ -4717,6 +4765,10 @@ components:
         assigneeBotId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
+        workdir:
+          allOf:
+            - $ref: "#/components/schemas/Workdir"
+          description: Optional initial pinned working environment (Runner and directory).
     TaskUpdate:
       type: object
       properties:
@@ -4726,6 +4778,12 @@ components:
           type: string
           enum: [ready, in_progress, done, cancelled]
         assigneeBotId: { type: string }
+        workdir:
+          allOf:
+            - $ref: "#/components/schemas/Workdir"
+          description: >-
+            Update the Task's pinned working environment separately from status, assignee, or
+            deliveryAction. Supply empty runnerId and path to clear an unstarted ready Task.
     TaskReview:
       x-go-type: task.Review
       x-go-type-import:
@@ -6900,6 +6958,39 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        instructionsHash: {
+          type: string,
+          readOnly: true,
+          description: SHA-256 hex digest of the saved instructions for optimistic template apply checks.,
+        }
+        templateId: {
+          type: string,
+          readOnly: true,
+          description: Linked built-in template ID,
+          if any.,
+        }
+        templateVersion: {
+          type: integer,
+          readOnly: true,
+          description: Applied template version,
+          or 0 when linked without applying.,
+        }
+        templateLatestVersion: {
+          type: integer,
+          readOnly: true,
+          description: Latest built-in version of the linked template,
+          if known.,
+        }
+        templateCustomized: {
+          type: boolean,
+          readOnly: true,
+          description: True when saved instructions differ from the linked template baseline.,
+        }
+        templateUpdateAvailable: {
+          type: boolean,
+          readOnly: true,
+          description: True when the linked built-in template has a newer version than applied.,
+        }
         avatar: {
           type: string,
           description: "Bot avatar. Empty uses the default Bloub avatar (orange plush squircle for the default Bot, else a Bloub preset picked by hashing the Bot ID). bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
@@ -6969,10 +7060,46 @@ components:
           description: Omitted copies the default bot's fallback model. Empty chooses none.,
         }
         instructions: { type: string }
+        templateId: {
+          type: string,
+          description: Optional built-in Bot template ID to copy instructions from when instructions are omitted.,
+        }
         avatar: {
           type: string,
           description: "Bot avatar. Empty uses the default Bloub avatar. bloub:plush:<shape>:<color> or bloub:flat:<shape>:<color> selects a built-in Bloub avatar. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.",
         }
+
+    BotTemplate:
+      x-go-type: prompts.BotTemplate
+      x-go-type-import:
+        path: github.com/vaayne/dex/internal/prompts
+      type: object
+      required: [id, name, version, summary, instructions]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: integer }
+        summary: { type: string }
+        instructions: { type: string }
+
+    BotTemplateAction:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [link, unlink, apply]
+        templateId:
+          type: string
+          description: Required for link and apply.
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: Required for apply; must match the current built-in template version.
+        expectedInstructionsHash:
+          type: string
+          description: Required for apply; must match the Bot's current instructionsHash.
 
     ThinkingLevel:
       type: string

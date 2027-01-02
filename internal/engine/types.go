@@ -84,7 +84,8 @@ type Input struct {
 	// ReportToMain makes session_report available to a standalone or Automation input.
 	ReportToMain bool
 	// FrontDesk selects communication guidance, not an execution mode or authority.
-	FrontDesk bool
+	FrontDesk   bool
+	ProjectMain bool
 	// OwnerInput reports whether the initiating receipt came from the Owner.
 	OwnerInput bool
 	// TaskDelivery marks the current responsible Session of an active Task.

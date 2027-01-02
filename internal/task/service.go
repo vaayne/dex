@@ -31,10 +31,12 @@ func Content(content string) (string, error) {
 
 // Service stores Tasks in the control database.
 type Service struct {
-	db       *sql.DB
-	q        *sqlc.Queries
-	wake     func(sessionID int64)
-	onChange func()
+	ResolveWorkdir  func(context.Context, string, string, string) (string, error)
+	SessionsChanged func()
+	db              *sql.DB
+	q               *sqlc.Queries
+	wake            func(sessionID int64)
+	onChange        func()
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -50,7 +52,10 @@ func (s *Service) Notify(l *Ledger) {
 	if s == nil || l == nil {
 		return
 	}
-	if l.lastEntryID != 0 && s.onChange != nil {
+	if l.sessionsChanged && s.SessionsChanged != nil {
+		s.SessionsChanged()
+	}
+	if (l.lastEntryID != 0 || l.workdirChanged) && s.onChange != nil {
 		s.onChange()
 	}
 	if s.wake != nil {
@@ -82,6 +87,12 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 }
 
 func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
+	if p.Workdir != nil {
+		p.Prepared, err = s.PrepareWorkdir(ctx, p.AssigneeBotID, *p.Workdir, nil)
+		if err != nil {
+			return task, err
+		}
+	}
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err = l.CreateTask(ctx, actor, source, p, now)
 		return err

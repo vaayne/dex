@@ -104,6 +104,8 @@ func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (str
 			return "", remoteCLIPathError(err, "The bot workspace is unavailable on the Runner.")
 		}
 		cwd = target.Handle.Workspace()
+	} else if err := a.validateWorkdir(ctx, botID, runnerID, cwd); err != nil {
+		return "", remoteCLIPathError(err, "The CLI working directory is unavailable on the Runner.")
 	}
 	return cwd, nil
 }
