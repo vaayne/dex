@@ -74,11 +74,13 @@ func cliRunnerID(provider sqlc.Provider) string {
 }
 
 type cliTurn struct {
-	session sqlc.Session
-	pin     engine.CLIBinding
-	prompt  engine.CLIPrompt
-	source  sqlc.Submission
-	receipt *sqlc.CliAttempt
+	session       sqlc.Session
+	pin           engine.CLIBinding
+	prompt        engine.CLIPrompt
+	source        sqlc.Submission
+	receipt       *sqlc.CliAttempt
+	prevSeenInput int64
+	prevProvider  string
 }
 
 // History and wake authorization follow the current Session owner. The CLI
@@ -280,6 +282,23 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 		}
 	}
 	dispatched := false
+	var resumeBusy bool
+	hooks.OnResumeBusy = func(hookCtx context.Context) {
+		resumeBusy = true
+		if turn.prevSeenInput <= 0 || turn.pin.ExternalID == "" {
+			return
+		}
+		write, cancel := context.WithTimeout(context.WithoutCancel(hookCtx), cliWriteTimeout)
+		defer cancel()
+		if err := cliWrite(s.q.RestoreCliSeenInput(write, sqlc.RestoreCliSeenInputParams{
+			SessionID:  sessionID,
+			ProviderID: turn.prevProvider,
+			ExternalID: sql.NullString{String: turn.pin.ExternalID, Valid: true},
+			SeenInput:  turn.prevSeenInput,
+		})); err != nil {
+			log.WarnContext(write, "restore CLI context anchor after busy resume", "err", err)
+		}
+	}
 	hooks.BeforeInput = func(ctx context.Context) error {
 		err := s.dispatchCLI(ctx, request, turn)
 		dispatched = err == nil
@@ -302,7 +321,7 @@ func (s *Service) promptCLIMember(ctx context.Context, request engine.CLIRequest
 			return "", engine.CLIUnknownOutcome, false, false
 		}
 	}
-	if !dispatched && failure != "" && !offline {
+	if !dispatched && failure != "" && !offline && !resumeBusy {
 		offline = s.engine.RunnerOffline(ctx, request.Ref.BotID, turn.pin.RunnerID) ||
 			s.engine.RunnerOffline(ctx, request.Ref.BotID, request.Target.RunnerID)
 	}
@@ -469,6 +488,8 @@ func (s *Service) bindCLIMember(ctx context.Context, request engine.CLIRequest, 
 			return turn, err
 		}
 	} else {
+		turn.prevSeenInput = binding.SeenInput
+		turn.prevProvider = binding.ProviderID
 		// Invalidate the anchor in the binding transaction, including on a crash.
 		if err := cliWrite(q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: conv.ID})); err != nil {
 			return turn, err

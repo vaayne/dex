@@ -164,6 +164,30 @@ func (q *Queries) ResetUnsentCliAttempt(ctx context.Context, submissionID string
 	return result.RowsAffected()
 }
 
+const restoreCliSeenInput = `-- name: RestoreCliSeenInput :execrows
+UPDATE cli_bindings SET seen_input = ?1 WHERE session_id = ?2 AND provider_id = ?3 AND external_id = ?4 AND seen_input = 0
+`
+
+type RestoreCliSeenInputParams struct {
+	SeenInput  int64          `json:"seen_input"`
+	SessionID  int64          `json:"session_id"`
+	ProviderID string         `json:"provider_id"`
+	ExternalID sql.NullString `json:"external_id"`
+}
+
+func (q *Queries) RestoreCliSeenInput(ctx context.Context, arg RestoreCliSeenInputParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreCliSeenInput,
+		arg.SeenInput,
+		arg.SessionID,
+		arg.ProviderID,
+		arg.ExternalID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setCliAttemptProvider = `-- name: SetCliAttemptProvider :execrows
 UPDATE cli_attempts SET provider_id = ?1
 WHERE submission_id = ?2 AND answer IS NULL AND failure IS NULL

@@ -6,6 +6,8 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
+	"time"
+	"uuid"
 
 	"github.com/sourcegraph/jsonrpc2"
 	"github.com/vaayne/dex/harness/env"
@@ -58,8 +60,18 @@ func (m *machine) dexOARCall(ctx context.Context, params DexOARCallParams) (DexO
 			}
 			openParams.Cwd = cwd
 		}
+		if openParams.HandleID == "" {
+			openParams.HandleID = uuid.NewV4().String()
+		}
 		res, err := client.OpenSession(ctx, openParams, m.enqueueDexOAREvent)
 		if err != nil {
+			if ctx.Err() != nil {
+				// stdin FIFO order guarantees session.close follows session.open in
+				// the local daemon even when the remote caller has disconnected.
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = client.CloseSession(cleanCtx, openParams.HandleID)
+				cancel()
+			}
 			return dexOARErrorResult(err)
 		}
 		raw, err := json.Marshal(res)

@@ -277,7 +277,7 @@ rl.on("close", () => process.exit(0));
 
 	runTurn := func(text string) (string, string, string) {
 		t.Helper()
-		existingToken := a.dexOARBridgeToken(ref, "dex", proxy.URL)
+		existingToken := a.dexOARBridgeToken(t.Context(), ref, "dex", proxy.URL)
 		bridge, revoke := cliMCP.grant(t.Context(), toolsMap, TaskContext{BotID: "bot", ConversationID: ref.ID, SourceRequestID: text}, vault.Snapshot{}, "dex", proxy.URL, dir, existingToken)
 		turnBinding := b
 		turnBinding.bridge = bridge
@@ -628,7 +628,7 @@ rl.on("close", () => process.exit(0));
 
 	runTurn := func(text string) (string, string) {
 		t.Helper()
-		existingToken := a.dexOARBridgeToken(ref, "dex", proxy.URL)
+		existingToken := a.dexOARBridgeToken(t.Context(), ref, "dex", proxy.URL)
 		bridge, revoke := cliMCP.grant(t.Context(), toolsMap, TaskContext{BotID: "bot", ConversationID: ref.ID, SourceRequestID: text}, vault.Snapshot{}, "dex", proxy.URL, dir, existingToken)
 		turnBinding := b
 		turnBinding.bridge = bridge
@@ -687,7 +687,7 @@ func TestStopSessionPreventsInFlightHandleReturnToPoolAndPreservesNewHandle(t *t
 			closeMu.Unlock()
 		},
 	}
-	if !pool.registerActive(t.Context(), ref, h1, false) {
+	if !pool.registerActive(t.Context(), ref, h1) {
 		t.Fatal("registerActive h1 failed")
 	}
 
@@ -732,7 +732,7 @@ func TestStopSessionPreventsInFlightHandleReturnToPoolAndPreservesNewHandle(t *t
 			closeMu.Unlock()
 		},
 	}
-	if !pool.registerActive(t.Context(), ref, h2, false) {
+	if !pool.registerActive(t.Context(), ref, h2) {
 		t.Fatal("registerActive h2 failed")
 	}
 	pool.releaseIdle(t.Context(), ref, h2)
@@ -769,7 +769,7 @@ func TestStopSessionDropsQueuedSummariesBeforeSlowCloseAndCleansUpOnError(t *tes
 			mu.Unlock()
 		},
 	}
-	if !pool.registerActive(t.Context(), ref, slowHandle, false) {
+	if !pool.registerActive(t.Context(), ref, slowHandle) {
 		t.Fatal("registerActive slowHandle failed")
 	}
 	pool.releaseIdle(t.Context(), ref, slowHandle)
@@ -800,7 +800,7 @@ func TestStopSessionDropsQueuedSummariesBeforeSlowCloseAndCleansUpOnError(t *tes
 			mu.Unlock()
 		},
 	}
-	if !pool.registerActive(t.Context(), ref, errHandle, false) {
+	if !pool.registerActive(t.Context(), ref, errHandle) {
 		t.Fatal("registerActive errHandle failed")
 	}
 	pool.releaseIdle(t.Context(), ref, errHandle)
@@ -951,7 +951,7 @@ rl.on("close", () => process.exit(0));
 
 	runTurn := func(text string) (string, string, string) {
 		t.Helper()
-		existingToken := a.dexOARBridgeToken(ref, "dex", server.URL)
+		existingToken := a.dexOARBridgeToken(t.Context(), ref, "dex", server.URL)
 		bridge, revoke := cliMCP.grant(t.Context(), toolsMap, TaskContext{BotID: "bot", ConversationID: ref.ID, SourceRequestID: text}, vault.Snapshot{}, "dex", server.URL, dir, existingToken)
 		turnBinding := b
 		turnBinding.bridge = bridge

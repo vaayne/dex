@@ -2,6 +2,7 @@ package dexoar
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -220,7 +221,7 @@ rl.on("line", (line) => {
       send({
         jsonrpc: "2.0",
         id: req.id,
-        error: { code: -32000, message: "bad option", data: { name: "UnsupportedOptionError", code: "unsupported" } },
+        error: { code: -32000, message: "bad option", data: { name: "UnsupportedOptionError", code: "unsupported", reason: "in_use" } },
       });
       break;
     case "session.open":
@@ -382,8 +383,12 @@ rl.on("close", () => process.exit(0));
 	if !ok {
 		t.Fatalf("expected *RPCError, got %T: %v", err, err)
 	}
-	if rpcErr.ErrorName() != "UnsupportedOptionError" || rpcErr.ErrorCode() != "unsupported" {
-		t.Fatalf("unexpected RPCError metadata: name=%q code=%q", rpcErr.ErrorName(), rpcErr.ErrorCode())
+	if rpcErr.ErrorName() != "UnsupportedOptionError" || rpcErr.ErrorCode() != "unsupported" || rpcErr.ErrorReason() != "in_use" {
+		t.Fatalf("unexpected RPCError metadata: name=%q code=%q reason=%q", rpcErr.ErrorName(), rpcErr.ErrorCode(), rpcErr.ErrorReason())
+	}
+	archived := &RPCError{Data: jsontext.Value(`{"name":"SessionUnavailableError","reason":"archived"}`)}
+	if archived.ErrorReason() != "archived" || (&RPCError{}).ErrorReason() != "" || (&RPCError{Data: jsontext.Value(`{`)}).ErrorReason() != "" {
+		t.Fatalf("unexpected archived/empty ErrorReason: %q", archived.ErrorReason())
 	}
 }
 
@@ -745,5 +750,220 @@ func TestUserStalledCLIInputWriteTimesOut(t *testing.T) {
 	case <-client.Done():
 	case <-time.After(3 * time.Second):
 		t.Fatal("daemon with partial input remained available")
+	}
+}
+
+func TestCloseDuringSlowOpenWaitsDisposesAndKeepsCountsExact(t *testing.T) {
+	t.Parallel()
+	absIndex, err := filepath.Abs("src/index.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	wrapper := filepath.Join(dir, "hook-wrapper.mjs")
+	statsFile := filepath.Join(dir, "stats.json")
+	startedFile := filepath.Join(dir, "open.started")
+	gateFile := filepath.Join(dir, "open.release")
+
+	oarStub := `
+import fs from "node:fs";
+let seq = 0, opensCount = 0, disposeCalls = 0;
+const liveIds = new Set();
+const save = () => {
+  const tmp = process.env.STATS_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify({ opens: opensCount, disposeCalls, live: liveIds.size }));
+  fs.renameSync(tmp, process.env.STATS_FILE);
+};
+const rt = {
+  id: "synth",
+  installation: async () => ({ kind: "available", version: "1.0" }),
+  session: async (inst, opts) => {
+    if (opts.resume === "slow-thread") {
+      fs.writeFileSync(process.env.OPEN_STARTED, "1");
+      await new Promise((resolve) => {
+        const timer = setInterval(() => {
+          if (fs.existsSync(process.env.SLOW_GATE)) { clearInterval(timer); resolve(); }
+        }, 5);
+      });
+    }
+    const sid = opts.resume || ("auto-" + (++seq));
+    liveIds.add(sid);
+    opensCount++;
+    save();
+    return {
+      id: sid,
+      capabilities: { queue: { durable: false } },
+      events: () => () => {},
+      dispose: async () => { disposeCalls++; liveIds.delete(sid); save(); },
+    };
+  },
+};
+export const defaultRuntimes = { list: () => [rt] };
+export const createRuntimeRegistry = (rts) => ({
+  get: (id) => [...rts].find((r) => r.id === id),
+  list: () => [...rts],
+});
+export const createPiRuntime = () => ({});
+export const installedSessionCapabilities = () => ({});
+`
+	wrapperSrc := `
+import { registerHooks } from "node:module";
+import fs from "node:fs";
+const oarSource = fs.readFileSync(process.env.OAR_STUB_FILE, "utf8");
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === "@botiverse/oar") return { url: "synth:oar-stub", shortCircuit: true };
+    if (spec === "./managed" || spec.endsWith("/managed")) return { url: "synth:managed-stub", shortCircuit: true };
+    return next(spec, ctx);
+  },
+  load(url, ctx, next) {
+    if (url === "synth:managed-stub") {
+      return { format: "module", shortCircuit: true, source: "export const managedPackage=()=>null; export const executableTarget=()=>''; export const writesSharedPrefix=()=>false;" };
+    }
+    if (url === "synth:oar-stub") return { format: "module", shortCircuit: true, source: oarSource };
+    return next(url, ctx);
+  },
+});
+await import(process.env.INDEX_TS);
+`
+	oarFile := filepath.Join(dir, "oar-stub.mjs")
+	if err := os.WriteFile(oarFile, []byte(oarStub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wrapper, []byte(wrapperSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(statsFile)
+
+	client, err := Start(t.Context(), Config{
+		ScriptPath: wrapper,
+		Env: append(os.Environ(),
+			"INDEX_TS="+absIndex, "OAR_STUB_FILE="+oarFile, "STATS_FILE="+statsFile,
+			"OPEN_STARTED="+startedFile, "SLOW_GATE="+gateFile),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+	api := client.API()
+	cwd := t.TempDir()
+
+	type openResult struct {
+		res OpenResult
+		err error
+	}
+	openCh := make(chan openResult, 1)
+	go func() {
+		res, err := client.OpenSession(t.Context(), OpenParams{HandleID: "h-slow", RuntimeID: "synth", Cwd: cwd, Resume: "slow-thread"}, nil)
+		openCh <- openResult{res, err}
+	}()
+	waitUntil(t, 10*time.Second, func() bool {
+		_, err := os.Stat(startedFile)
+		return err == nil
+	}, "slow session.open dispatched to daemon")
+
+	// Send session.close synchronously on the stdin pipe so it precedes Ping on the
+	// daemon side without goroutine write-order races, and await its reply channel.
+	closeID := client.nextID.Add(1)
+	closeReply := make(chan rpcReply, 1)
+	client.pendingMu.Lock()
+	client.pending[closeID] = closeReply
+	client.pendingMu.Unlock()
+	closeLine, err := json.Marshal(rpcRequest{JSONRPC: "2.0", ID: closeID, Method: "session.close", Params: handleParams{HandleID: "h-slow"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeLine = append(closeLine, '\n')
+	client.writeMu.Lock()
+	_, writeErr := client.stdin.Write(closeLine)
+	client.writeMu.Unlock()
+	if writeErr != nil {
+		t.Fatalf("write session.close: %v", writeErr)
+	}
+	// Ping reply guarantees the daemon processed session.close up to its first await.
+	if _, err := api.Ping(t.Context()); err != nil {
+		t.Fatalf("Ping after session.close: %v", err)
+	}
+	select {
+	case <-closeReply:
+		t.Fatal("session.close returned before in-flight open finished")
+	default:
+	}
+	if err := os.WriteFile(gateFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-openCh:
+		rpcErr, ok := errors.AsType[*RPCError](r.err)
+		if !ok || !strings.Contains(rpcErr.Message, "session open canceled") {
+			t.Fatalf("canceled late OpenSession = (%+v, %v), want session open canceled RPCError", r.res, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("late OpenSession did not return")
+	}
+	select {
+	case reply := <-closeReply:
+		if reply.err != nil {
+			t.Fatalf("CloseSession on opening handle failed: %v", reply.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("session.close did not wake after late open disposed")
+	}
+	readStats := func() (s struct {
+		Opens        int `json:"opens"`
+		DisposeCalls int `json:"disposeCalls"`
+		Live         int `json:"live"`
+	}) {
+		t.Helper()
+		raw, err := os.ReadFile(statsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := readStats(); s.Opens != 1 || s.DisposeCalls != 1 || s.Live != 0 {
+		t.Fatalf("late writer was not disposed exactly once: %+v", s)
+	}
+	if got := client.activeSessions.Load(); got != 0 {
+		t.Fatalf("activeSessions after canceled open + close = %d, want 0", got)
+	}
+
+	// Shared client activeSessions must only decrement once per tracked handle.
+	for _, id := range []string{"h-keep", "h-close"} {
+		if _, err := client.OpenSession(t.Context(), OpenParams{HandleID: id, RuntimeID: "synth", Cwd: cwd, Resume: "resume-" + id}, nil); err != nil {
+			t.Fatalf("OpenSession %s: %v", id, err)
+		}
+	}
+	if got := client.activeSessions.Load(); got != 2 {
+		t.Fatalf("activeSessions with two live sessions = %d, want 2", got)
+	}
+	if err := client.CloseSession(t.Context(), "h-slow"); err == nil {
+		t.Fatal("expected session not found closing already disposed handle")
+	}
+	if err := client.CloseSession(t.Context(), "h-close"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CloseSession(t.Context(), "h-close"); err == nil {
+		t.Fatal("expected session not found on duplicate close")
+	}
+	cctx, cancelNow := context.WithCancel(t.Context())
+	cancelNow()
+	if _, err := client.OpenSession(cctx, OpenParams{HandleID: "h-pre", RuntimeID: "synth", Cwd: cwd}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-canceled OpenSession err = %v", err)
+	}
+	if got := client.activeSessions.Load(); got != 1 {
+		t.Fatalf("activeSessions leaked/double-decremented other session: %d, want 1", got)
+	}
+	if err := client.CloseSession(t.Context(), "h-keep"); err != nil {
+		t.Fatal(err)
+	}
+	if got := client.activeSessions.Load(); got != 0 {
+		t.Fatalf("final activeSessions = %d, want 0", got)
+	}
+	if s := readStats(); s.Live != 0 {
+		t.Fatalf("live daemon sessions remain: %+v", s)
 	}
 }

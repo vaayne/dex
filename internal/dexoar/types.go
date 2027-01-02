@@ -17,30 +17,37 @@ func (e *RPCError) Error() string {
 	return fmt.Sprintf("dex-oar rpc error %d: %s", e.Code, e.Message)
 }
 
-func (e *RPCError) errorData() (name, code string) {
+func (e *RPCError) errorData() (name, code, reason string) {
 	if len(e.Data) == 0 {
-		return "", ""
+		return "", "", ""
 	}
 	var payload struct {
-		Name string `json:"name"`
-		Code string `json:"code"`
+		Name   string `json:"name"`
+		Code   string `json:"code"`
+		Reason string `json:"reason"`
 	}
 	if err := json.Unmarshal(e.Data, &payload); err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	return payload.Name, payload.Code
+	return payload.Name, payload.Code, payload.Reason
 }
 
 // ErrorName returns the JavaScript error name included in Data, if present.
 func (e *RPCError) ErrorName() string {
-	name, _ := e.errorData()
+	name, _, _ := e.errorData()
 	return name
 }
 
 // ErrorCode returns the runtime error code included in Data, if present.
 func (e *RPCError) ErrorCode() string {
-	_, code := e.errorData()
+	_, code, _ := e.errorData()
 	return code
+}
+
+// ErrorReason returns the structured failure reason included in Data, if present.
+func (e *RPCError) ErrorReason() string {
+	_, _, reason := e.errorData()
+	return reason
 }
 
 // PingResult is returned by the ping RPC method.

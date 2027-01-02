@@ -89,7 +89,7 @@ func (a *Bots) HoldIdle(ctx context.Context, key string) (func(), error) {
 // between the owner commit and releasing queued input.
 func (a *Bots) RefreshConverted(ctx context.Context, key string, ids []int64) error {
 	a.releaseConversations(ids)
-	a.evictDexOARBot(ctx, key)
+	a.evictDexOARConverted(ctx, key, ids)
 	a.mu.Lock()
 	res := a.resources[key]
 	for _, id := range ids {
