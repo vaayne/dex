@@ -10,8 +10,24 @@ two-digit day, and `R` starts at `1` on each UTC release date; historical
 
 ## [Unreleased]
 
+## [v27.102.1] - 2027-01-02
+
+### Added
+
+- Choose a Project independently of the Bot when you create a Task or Session. Keep the current Project, select another one or choose No project (#1028).
+- Edit Project settings directly from the sidebar. Open the remote desktop and Board from Chat on desktop and phone (#1023).
+- Inspect recent prompt snapshots in Context Usage. See estimated token counts for prompt sections and tool definitions without exposing private text (#1027).
+
+### Changed
+
+- Project Main reviews work assigned to any Bot. Reassigning a Task changes the Executor and keeps the original Task Owner (#1022, #1025).
+- Reduce repeated prompt text and let Bot and Project instructions guide delegation (#1027).
+- Keep shared Coordinator settings read-only and show the Project name in Chat (#1024, #1028).
+
 ### Fixed
 
+- Preserve instructions and the working directory when converting a Bot to a Project (#1026).
+- Match the iOS share extension minimum version to its build target before signing (#1020).
 - Keep `dex service status`, readiness probes and `dex token` from creating empty SQLite sidecar files while Dex is stopped or upgrading storage, and check `control.sqlite` sidecars right after snapshotting it.
 
 ## [v27.101.2] - 2027-01-01
@@ -717,7 +733,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v27.101.2...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v27.102.1...HEAD
+[v27.102.1]: https://github.com/vaayne/dex/compare/v27.101.2...v27.102.1
 [v27.101.2]: https://github.com/vaayne/dex/compare/v27.101.1...v27.101.2
 [v27.101.1]: https://github.com/vaayne/dex/compare/v26.1230.1...v27.101.1
 [v26.1230.1]: https://github.com/vaayne/dex/compare/v26.1229.2...v26.1230.1
