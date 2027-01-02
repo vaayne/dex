@@ -1,4 +1,6 @@
-import { useProjectNavigation } from "../lib/project-navigation";
+import { projectFromFilter } from "../lib/creation";
+import { useApp } from "../lib/app-state";
+import { useProjectRoutes } from "../lib/project-navigation";
 import { WorkContext, WorkProvider } from "./work-state";
 import { commandDigit, workspaceCommand, hasOpenOverlay, isEditable } from "../lib/keyboard";
 import { KeyboardHelp } from "./keyboard-help";
@@ -19,7 +21,7 @@ import { NavigationContext, useNavigationModel, useNavigation } from "../lib/nav
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
 
-import { useNewSession } from "./bot-navigation";
+import { NewSessionDialog } from "./bot-navigation";
 import {
   type NativeCommand,
   type NativeShare,
@@ -177,6 +179,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const [creatingBot, setCreatingBot] = useState(false);
   const [search, setSearch] = useState<{ botId?: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const searchVersion = useRef(0);
   const searchOpener = useRef<HTMLElement | null>(null);
   const work = useContext(WorkContext)!;
   const [dockedBoard, setDockedBoard] = useState(false);
@@ -192,6 +195,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
       setMenu(false);
     }
 
+    searchVersion.current++;
     setSearch(open ? { botId } : null);
   }, []);
 
@@ -220,7 +224,27 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   const phoneHost = nativeNav.active && supportsPhoneChats();
   const phoneChats = phone && phoneHost && (host.shell === "iphone" || host.shell === "androidPhone");
 
-  const resource = useProjectNavigation();
+  const { resource, resolveBoard } = useProjectRoutes();
+  const { notify } = useApp();
+
+  async function openBoard(closeSearch?: () => void) {
+    const origin = router.latestLocation;
+    const version = searchVersion.current;
+
+    const current = () =>
+      router.latestLocation === origin && (!closeSearch || version === searchVersion.current);
+
+    try {
+      const target = await resolveBoard();
+
+      if (!current()) return;
+
+      closeSearch?.();
+      void router.navigate({ to: "/board", ...target });
+    } catch {
+      if (current()) notify("Could not load the current session. Try opening Board again.");
+    }
+  }
 
   const resourceFrom = ["/board", "/automations", "/artifacts"].includes(path)
     ? location.state.resourceFrom
@@ -340,9 +364,7 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
     return () => source.close();
   }, [thinShell, watchedBot, mainId]);
 
-  const create = useNewSession(
-    (botId, id) => void router.navigate({ href: sessionRoute(botId, String(id)) }),
-  );
+  const [creatingSession, setCreatingSession] = useState(false);
 
   const receiveCommand = useEffectEvent((command: NativeCommand | "help", keyboard = false) => {
     const boardDrawer = command === "switcher" ? document.querySelector(".dex-session-drawer") : null;
@@ -388,10 +410,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         break;
       case "board":
         if (phoneChats && !keyboard) void router.navigate({ to: "/board", replace: true });
-        else void router.navigate({ to: "/board", ...resource("/board") });
+        else void openBoard();
         break;
       case "new-session":
-        if (!create.isPending) create.mutate(routeBot ?? lastBot ?? "default");
+        setCreatingSession(true);
         break;
       case "new-bot":
         setCreatingBot(true);
@@ -750,9 +772,21 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         </DialogContent>
       </Dialog>
       {helpOpen ? <KeyboardHelp onClose={() => setHelpOpen(false)} /> : null}
+      {creatingSession ? (
+        <NewSessionDialog
+          botId={watchedBot}
+          sessionId={Number(path.match(/\/s\/(\d+)/)?.[1]) || undefined}
+          projectId={projectFromFilter(
+            resource("/board").search?.project ?? new URLSearchParams(searchStr).get("project"),
+          )}
+          onClose={() => setCreatingSession(false)}
+          open={(bot, id) => void router.navigate({ href: sessionRoute(bot, String(id)) })}
+        />
+      ) : null}
       {nativeNav.active && creatingBot ? <BotCreateDialog onClose={() => setCreatingBot(false)} /> : null}
       <SearchDialog
         open={!!search}
+        onBoard={openBoard}
         onOpenChange={(open) => changeSearch(open)}
         returnFocus={() => {
           const opener = searchOpener.current;

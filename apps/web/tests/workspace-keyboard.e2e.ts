@@ -34,6 +34,7 @@ test("Workspace commands open help, toggle the sidebar, navigate and start a cha
   await browser.keyboard.press("Meta+Shift+b");
   await expect(browser).toHaveURL("/board");
   await browser.keyboard.press("Meta+n");
+  await screen.getByRole("button", "New session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   // Empty drafts leave the rail when the user returns to Main.
   const draft = new URL(await browser.url());

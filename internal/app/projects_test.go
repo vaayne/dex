@@ -329,8 +329,15 @@ func TestUserSwitchesProjectContext(t *testing.T) {
 		eventually(t, "settled project input", func() (bool, any) { status, _, _ := receiptState(t, conn, receipt); return status == "done", status })
 		next := t.TempDir()
 		d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local", Path: next}}, nil)
-		c.send("pwd")
-		c.watch().until(t, "updated working directory", answered("bash: "+next))
+		if got := taskTurnForBot(t, d, "coordinator", c.id, "pwd"); got != "bash: "+dir {
+			t.Fatal(got)
+		}
+		var fresh api.Session
+		d.must(t, "POST", "/api/bots/coordinator/sessions", map[string]string{"projectId": p.ID}, &fresh, 201)
+		d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", fresh.Id), map[string]string{"provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, nil)
+		if got := taskTurnForBot(t, d, "coordinator", fresh.Id, "pwd"); got != "bash: "+next {
+			t.Fatal(got)
+		}
 	}
 	d.setModel(t, "bash")
 	if got := taskTurn(t, d, d.mainSession(t), "pwd"); got != "bash: "+filepath.Join(data, "agents", "default", "workspace") {
@@ -369,6 +376,9 @@ func TestUserRunsProjectMainOnCLI(t *testing.T) {
 	receipt := c.send("project CLI")
 	client := connectCLIMCP(t, awaitCLIMCP(t, dir))
 	prompt := cliSystemPrompt(t, dir)
+	if got := requireCLIDirectText(t, client, "runner_bash", map[string]any{"command": "pwd"}); !strings.Contains(got, dir) {
+		t.Fatalf("CLI pwd = %q", got)
+	}
 	logCLISetup(t, client, prompt, map[string]int{})
 	assertProjectMainGuidance(t, prompt)
 	if strings.Contains(prompt, "private-") || !strings.Contains(prompt, "concise replies") || !strings.Contains(prompt, "confirm assumptions") || !strings.Contains(prompt, "project note") {
@@ -458,8 +468,8 @@ func TestUserChangesSessionWorkdirOnTheInheritedProjectRunner(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": "local"}, nil, 409)
-	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir, "expectedRunnerId": "", "expectedEffectiveRunnerId": m.envID}, &view)
+	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir, "expectedRunnerId": m.envID, "expectedEffectiveRunnerId": "local"}, nil, 409)
+	d.must(t, "PUT", path+"/workdir", map[string]string{"cwd": dir, "expectedRunnerId": m.envID, "expectedEffectiveRunnerId": m.envID}, &view)
 	if view.ProjectId == nil || *view.ProjectId != p.ID || view.RunnerId == nil || *view.RunnerId != m.envID || view.Cwd != dir {
 		t.Fatal(view)
 	}
@@ -592,7 +602,7 @@ func TestUserDelegatesTwoProjectsToOneCoder(t *testing.T) {
 		s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
 		parent.send("task_new " + taskJSON(t, map[string]string{"title": "Same work", "assigneeBotId": s.b.ID, "status": "in_progress"}))
 		eventually(t, "one delivery in the source Project", func() (bool, any) {
-			n := count(t, s.conn, "SELECT count(*) FROM tasks t JOIN sessions c ON c.id=t.responsible_session_id WHERE t.project_id=? AND c.project_id=t.project_id AND c.bot_id=? AND t.title='Same work' AND c.runner_id='' AND c.cwd=''", p.ID, s.b.ID)
+			n := count(t, s.conn, "SELECT count(*) FROM tasks t JOIN sessions c ON c.id=t.responsible_session_id WHERE t.project_id=? AND c.project_id=t.project_id AND c.bot_id=? AND t.title='Same work' AND c.runner_id='local' AND c.cwd=?", p.ID, s.b.ID, dir)
 			return n == 1, n
 		})
 		var taskID string
@@ -878,6 +888,128 @@ func TestUserKeepsProjectHistoryWithinProject(t *testing.T) {
 	toolJSON(t, global.call("session_read", map[string]any{"id": fmt.Sprint(foreign.id)}), &allowed)
 	if len(allowed.Turns) == 0 {
 		t.Fatal("Bot Main lost access")
+	}
+}
+
+func TestUserSelectsProjectIndependentlyOfBot(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	var a, b bot.Project
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Alpha"}, &a, 201)
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Beta"}, &b, 201)
+	for _, botID := range []string{"coordinator", s.b.ID} {
+		path := "/api/bots/" + botID + "/sessions"
+		ids := map[int64]string{}
+		for _, project := range []string{a.ID, b.ID, "", a.ID} {
+			var c, read api.Session
+			s.d.must(t, "POST", path, map[string]string{"projectId": project}, &c, 201)
+			s.d.must(t, "GET", fmt.Sprintf("%s/%d", path, c.Id), nil, &read)
+			if old, ok := ids[c.Id]; ok && old != project {
+				t.Fatal("reused across projects")
+			}
+			ids[c.Id] = project
+			var created api.TaskSummary
+			s.d.must(t, "POST", "/api/tasks", map[string]string{"title": "Test", "projectId": project, "assigneeBotId": botID}, &created, 201)
+			for _, got := range []*string{c.ProjectId, read.ProjectId, created.ProjectId} {
+				if project == "" && got != nil || project != "" && (got == nil || *got != project) {
+					t.Fatal(project, got)
+				}
+			}
+		}
+		for _, bad := range []any{nil, 123, "  ", "missing"} {
+			code := 400
+			if bad == "missing" {
+				code = 404
+			}
+			s.d.must(t, "POST", path, map[string]any{"projectId": bad}, nil, code)
+			s.d.must(t, "POST", "/api/tasks", map[string]any{"projectId": bad, "title": "Test", "assigneeBotId": botID}, nil, 400)
+		}
+	}
+}
+
+func TestUserProjectToolBoundaryAndNewChildLocation(t *testing.T) {
+	t.Parallel()
+	s := startBots(t)
+	s.d.setModel(t, "spawn")
+	var a, b bot.Project
+	old, next := t.TempDir(), t.TempDir()
+	s.d.must(t, "POST", "/api/projects", map[string]any{"name": "Alpha", "workdir": bot.Workdir{RunnerID: "local", Path: old}}, &a, 201)
+	s.d.must(t, "POST", "/api/projects", map[string]string{"name": "Beta"}, &b, 201)
+	parent := botSession{bots: s, bot: "coordinator", id: a.MainSessionID}
+	for _, bad := range []any{"", b.ID, nil, " ", 42} {
+		parent.call("session_new", map[string]any{"projectId": bad, "title": "Rejected", "message": "echo rejected", "modelId": "echo", "provider": "faux"})
+	}
+	if n := count(t, s.conn, "SELECT count(*) FROM sessions WHERE parent_id=?", parent.id); n != 0 {
+		t.Fatal(n)
+	}
+	s.d.must(t, "PATCH", "/api/projects/"+a.ID, map[string]any{"workdir": bot.Workdir{RunnerID: "local", Path: next}}, nil)
+	for i, target := range []string{"coordinator", s.b.ID} {
+		parent.newChild(map[string]any{"bot": target, "projectId": a.ID, "title": "Directory", "message": "pwd", "provider": "faux", "modelId": "bash"})
+		rows := waitResults(t, s.conn, parent.id, i+1)
+		if got := resultBody(t, rows[i].content)["answer"]; got != "bash: "+next {
+			t.Fatal(got)
+		}
+	}
+	s.d.must(t, "PUT", fmt.Sprintf("/api/bots/coordinator/sessions/%d/settings", parent.id), map[string]string{"provider": "faux", "modelId": "tool", "thinkingLevel": "off"}, nil)
+	for _, choice := range []any{"", b.ID, nil, " ", 42, a.ID} {
+		waitSettled(t, s.conn, parent.send("task_new "+taskJSON(t, map[string]any{"title": "Project boundary", "projectId": choice})))
+	}
+	if n := count(t, s.conn, "SELECT count(*) FROM tasks"); n != 1 {
+		t.Fatal(n)
+	}
+	if n := count(t, s.conn, "SELECT count(*) FROM tasks WHERE project_id=?", a.ID); n != 1 {
+		t.Fatal(n)
+	}
+}
+
+func TestUserEditsProjectWhileFirstInputWaitsForRunner(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	d := startDex(t, data, "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	setMachineModel(t, d, "bash")
+	var p bot.Project
+	d.must(t, "POST", "/api/projects", map[string]any{"name": "Remote", "workdir": bot.Workdir{RunnerID: m.envID}}, &p, 201)
+	m.disconnect()
+	m.waitOnline(d, false)
+	c := botSession{bots: &bots{t: t, d: d}, bot: "coordinator", id: p.MainSessionID}
+	c.send("pwd")
+	d.must(t, "PATCH", "/api/projects/"+p.ID, map[string]any{"workdir": bot.Workdir{}}, nil)
+	d.stop()
+	d = startDex(t, data, "")
+	var pending api.Session
+	d.must(t, "GET", fmt.Sprintf("/api/bots/coordinator/sessions/%d", p.MainSessionID), nil, &pending)
+	if pending.RunnerId == nil || *pending.RunnerId != m.envID || pending.Cwd != "" {
+		t.Fatal(pending)
+	}
+	m.connect(d)
+	c.bots.d = d
+	c.watch().until(t, "original Runner after restart", answered("bash: "+m.botWorkspace("coordinator")))
+	var fresh api.Session
+	d.must(t, "POST", "/api/bots/coordinator/sessions", map[string]string{"projectId": p.ID}, &fresh, 201)
+	if got := taskTurnForBot(t, d, "coordinator", fresh.Id, "pwd"); got != "bash: "+filepath.Join(data, "agents", "coordinator", "workspace") {
+		t.Fatal(got)
+	}
+}
+
+func TestUserOutsideProjectCannotEnterItThroughCreationTools(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	main := d.mainSession(t)
+	var a bot.Project
+	d.must(t, "POST", "/api/projects", map[string]string{"name": "Alpha"}, &a, 201)
+	conn := sessionDB(t, d)
+	before := count(t, conn, "SELECT count(*) FROM sessions")
+	if got := taskTurn(t, d, main, "session_new "+taskJSON(t, map[string]string{"projectId": a.ID, "title": "Rejected", "message": "echo rejected"})); !strings.Contains(got, "invalid session request") {
+		t.Fatal(got)
+	}
+	if got := taskTurn(t, d, main, "task_new "+taskJSON(t, map[string]string{"projectId": a.ID, "title": "Rejected"})); !strings.Contains(got, "task action not allowed") {
+		t.Fatal(got)
+	}
+	if count(t, conn, "SELECT count(*) FROM sessions") != before || count(t, conn, "SELECT count(*) FROM tasks") != 0 {
+		t.Fatal("rejected creation left a Session or Task")
 	}
 }
 

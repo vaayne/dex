@@ -1,3 +1,4 @@
+import { projectBot } from "../lib/bot-scope";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
@@ -39,7 +40,7 @@ export function HeldEventRows({
   if (!events.length) return null;
 
   const open = tasks.data?.tasks ?? [];
-  const botList = bots.data?.bots ?? [];
+  const botList = (bots.data?.bots ?? []).map((b) => projectBot(b));
 
   return (
     <>

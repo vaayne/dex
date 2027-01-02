@@ -1742,7 +1742,11 @@ export const createBotSession = <ThrowOnError extends boolean = false>(options: 
             type: 'apiKey'
         }],
     url: '/api/bots/{botId}/sessions',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 export const getSession = <ThrowOnError extends boolean = false>(options: Options<GetSessionData, ThrowOnError>): RequestResult<GetSessionResponses, GetSessionErrors, ThrowOnError> => (options.client ?? client).get<GetSessionResponses, GetSessionErrors, ThrowOnError>({

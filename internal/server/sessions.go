@@ -11,6 +11,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/dexoar"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/session"
@@ -146,8 +147,12 @@ func (h *handler) message(ctx context.Context, sessionID int64, in api.MessageIn
 	return m, err
 }
 
-func (h *handler) CreateBotSession(ctx context.Context, _ api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {
-	c, err := h.Sessions.Create(ctx, botID(ctx))
+func (h *handler) CreateBotSession(ctx context.Context, req api.CreateBotSessionRequestObject) (api.CreateBotSessionResponseObject, error) {
+	var project db.ProjectChoice
+	if req.Body != nil {
+		project = req.Body.ProjectId
+	}
+	c, err := h.Sessions.CreateInProject(ctx, botID(ctx), project)
 	if err != nil {
 		return nil, err
 	}

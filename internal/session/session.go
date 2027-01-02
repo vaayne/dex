@@ -993,6 +993,12 @@ func (s *Service) admitPending(parent context.Context, p sqlc.ListPendingSubmiss
 	if err != nil {
 		return err
 	}
+	if conv.ProjectID.Valid && conv.RunnerID == "" {
+		conv, err = s.pinLocation(ctx, conv)
+		if err != nil {
+			return err
+		}
+	}
 	var trace *slog.Logger
 	var admissionErr error
 	if nativeKind(p.Source) == "message" {

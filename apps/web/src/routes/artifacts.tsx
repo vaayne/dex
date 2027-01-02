@@ -1,3 +1,4 @@
+import { projectBot } from "../lib/bot-scope";
 import { ProjectSelect } from "../components/project-nav";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -168,7 +169,7 @@ export function ArtifactsPage({
   });
 
   const botsQuery = useQuery(listBotsOptions());
-  const bots = botsQuery.data?.bots ?? [];
+  const bots = (botsQuery.data?.bots ?? []).map((b) => projectBot(b));
   const isActiveBot = (id: string) => bots.some((bot) => bot.id === id);
 
   const botName = (id: string) =>

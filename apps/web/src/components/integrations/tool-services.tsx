@@ -1,8 +1,9 @@
+import { editableBotsOptions } from "../../lib/bot-scope";
 import { ToolAccess } from "./plugin-scope";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { listPluginsOptions, listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
+import { listPluginsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { Failure } from "../feedback";
 import { Select } from "../form";
 import { buttonVariants } from "../ui/button";
@@ -29,7 +30,7 @@ export function ToolServices({
 }) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 5000 });
   const [selected, setSelected] = useState(target);
-  const bots = useQuery(listBotsOptions());
+  const bots = useQuery(editableBotsOptions());
   const botId = selected ?? bots.data?.bots.find((bot) => bot.id === "default")?.id ?? bots.data?.bots[0]?.id;
   const term = search.trim().toLowerCase();
 
@@ -57,12 +58,12 @@ export function ToolServices({
               onChange={(event) => setSelected(event.target.value)}
             >
               {bots.data?.bots.map((bot) => (
-                <option key={bot.id} value={bot.id} disabled={bot.settingsReadOnly}>
+                <option key={bot.id} value={bot.id}>
                   {bot.name}
                 </option>
               ))}
             </Select>
-            {botId && bots.data?.bots.some((bot) => bot.id === botId && !bot.settingsReadOnly) ? (
+            {botId && bots.data?.bots.some((bot) => bot.id === botId) ? (
               <Link
                 className={buttonVariants({ size: "sm", variant: "outline" })}
                 to="/b/$botId/integrations"

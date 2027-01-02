@@ -117,21 +117,16 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
   const search = screen.getByLabel("Search projects");
   await search.fill("Dex");
 
-  const link = browser.locator(
-    `nav[aria-label="Projects"] a[href="/b/coordinator/s/${project.mainSessionId}"]`,
-  );
+  const row = `nav[aria-label="Projects"] a[href="/b/coordinator/s/${project.mainSessionId}"]`;
+  const link = browser.locator(row);
 
   await expect(link).toBeVisible();
 
   const projectY = () =>
-    browser.evaluate(
-      () => document.querySelector('nav[aria-label="Projects"] a:last-of-type')?.getBoundingClientRect().top,
-    );
+    browser.evaluate((selector) => document.querySelector(selector)?.getBoundingClientRect().top, row);
 
   expect(await projectY()).toBeGreaterThan(844);
-  await browser.evaluate(() =>
-    document.querySelector('nav[aria-label="Projects"] a:last-of-type')?.scrollIntoView(),
-  );
+  await browser.evaluate((selector) => document.querySelector(selector)?.scrollIntoView(), row);
   const before = await projectY();
   expect(before).toBeLessThan(844);
   await browser.setViewport({ width: 844, height: 390 });
@@ -140,8 +135,8 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
   await expect.poll(projectY).toBe(before);
   await link.tap();
   await expect(browser).toHaveURL(`/b/coordinator/s/${project.mainSessionId}`);
-  const coordinator = screen.getByRole("textbox", "Message Coordinator");
-  await coordinator.fill("Project draft");
+  const projectComposer = screen.getByRole("textbox", "Message Dex");
+  await projectComposer.fill("Project draft");
   await back();
   await expect(browser).toHaveURL("/projects");
   await expect(search).toHaveValue("Dex");
@@ -193,7 +188,7 @@ test("phone tabs keep the Dex bot and Dex project drafts separate", async ({ app
   await expect(search).toHaveValue("Dex");
   await expect.poll(projectY).toBe(before);
   await link.tap();
-  await expect(coordinator).toHaveValue("Project draft");
+  await expect(projectComposer).toHaveValue("Project draft");
   await back();
   await expect(browser).toHaveURL("/projects");
   await navigate("/bots");

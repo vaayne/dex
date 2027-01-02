@@ -1,3 +1,5 @@
+import { useCreationProject } from "../components/creation-fields";
+import { openSession } from "../lib/creation";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -8,12 +10,7 @@ import {
   getSharedIntegrationsQueryKey,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import {
-  createBotSession,
-  getBotIntegrations,
-  getSharedIntegrations,
-  sendMessage,
-} from "../api/generated/sdk.gen";
+import { getBotIntegrations, getSharedIntegrations, sendMessage } from "../api/generated/sdk.gen";
 import type { McpServerInput, SharedIntegrations, SkillCatalogEntry } from "../api/generated/types.gen";
 import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
@@ -438,6 +435,7 @@ function InstallSkillDialog({
     text: string;
   }>();
 
+  const project = useCreationProject();
   const level: "dex" | "agent" = target.bot ? "agent" : "dex";
   const reviewBot = target.bot ?? target.bots.find((bot) => bot.id === "default") ?? target.bots[0];
 
@@ -452,7 +450,7 @@ function InstallSkillDialog({
           level,
         });
 
-        const { data } = await createBotSession({ path: { botId }, throwOnError: true });
+        const { data } = await openSession({ botId, projectId: project.projectId });
 
         // Retry the same session and message if Dex accepted the input but the response was lost.
         request = { botId, sessionId: data.id, messageId: newId(), text };
@@ -470,7 +468,7 @@ function InstallSkillDialog({
   });
 
   const locked = install.isPending || !!attempt;
-  const canStart = !!reviewBot && target.valid && !install.isPending;
+  const canStart = (project.ready || !!attempt) && !!reviewBot && target.valid && !install.isPending;
   const failedSession = install.isError ? attempt : undefined;
 
   return (
@@ -506,6 +504,7 @@ function InstallSkillDialog({
         }}
       >
         <TargetField target={target} disabled={locked} />
+        {project.select(locked)}
         <SkillMarkdownPreview sourceUrl={skill.sourceUrl} />
         {install.isError ? (
           <Failure title="Could not start the install" error={install.error}>

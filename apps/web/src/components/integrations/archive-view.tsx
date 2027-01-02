@@ -1,11 +1,9 @@
+import { editableBotsOptions } from "../../lib/bot-scope";
 import { useDeferredValue, useState, useRef } from "react";
 import { ArrowLeft, Bell, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  listBotsOptions,
-  listEventSubscriptionsOptions,
-} from "../../api/generated/@tanstack/react-query.gen";
+import { listEventSubscriptionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import {
   createEventSubscription,
   queryEventArchive,
@@ -122,7 +120,7 @@ export function ArchiveView(props: ViewProps) {
 }
 
 function Subscribe({ name, primary, disabled, refresh, saved }: ViewProps & { saved: (id: string) => void }) {
-  const bots = useQuery(listBotsOptions());
+  const bots = useQuery(editableBotsOptions());
   const [url, setUrl] = useState("");
   const [notify, setNotify] = useState(false);
   const [target, setTarget] = useState("");
@@ -239,7 +237,7 @@ function Reader({
   refresh: Refresh;
   disabled: boolean;
 }) {
-  const bots = useQuery(listBotsOptions());
+  const bots = useQuery(editableBotsOptions());
   const realtime = s.processing.mode === "realtime";
   const destination = s.processing.notifyBotId ?? s.botId;
   const [target, choose] = useState("");

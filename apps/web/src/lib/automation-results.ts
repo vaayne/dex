@@ -1,9 +1,10 @@
+import { openSession } from "./creation";
 import { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { listAutomationResultsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
-  createBotSession,
+  getSession,
   dismissAutomationResult,
   listBotRunners,
   readAutomationResult,
@@ -160,7 +161,10 @@ export function useContinueResult() {
       if (!attempt) {
         const list = await listBotRunners({ path: { botId }, throwOnError: true });
         const runnerId = continuationRunner(result.runnerId ?? "", list.data.runners);
-        const session = await createBotSession({ path: { botId }, throwOnError: true });
+        const source = await getSession({ path: { botId, sessionId: result.sessionId }, throwOnError: true });
+
+        const session = await openSession({ botId, projectId: source.data.projectId });
+
         attempt = { sessionId: session.data.id, messageId: newId(), runnerId, configured: false };
         // A retry of the same run keeps the session and message ID.
         attempts.current.set(runId, attempt);

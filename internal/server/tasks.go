@@ -35,7 +35,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 		return nil, errInvalid
 	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
-		ProjectID: deref(b.ProjectId), AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
+		Selection: b.ProjectId, AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {

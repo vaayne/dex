@@ -472,33 +472,39 @@ func (q *Queries) DreamBoundary(ctx context.Context, botID string) (DreamBoundar
 }
 
 const ensureEmptySession = `-- name: EnsureEmptySession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, bot_id, channel_key, title, created_at, project_id)
 VALUES (
     (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
     ?1,
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.bot_id = ?1 AND c.channel_key LIKE 'chat:%'
-            AND c.project_id IS NULL AND c.forked_from IS NULL
+            AND c.project_id IS ?2 AND c.parent_id IS NULL AND c.execution_id IS NULL AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
-    ), ?2),
-    '', ?3
+    ), ?3),
+    '', ?4, ?2
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at, project_id
 `
 
 type EnsureEmptySessionParams struct {
-	BotID      string `json:"bot_id"`
-	ChannelKey any    `json:"channel_key"`
-	CreatedAt  int64  `json:"created_at"`
+	BotID      string         `json:"bot_id"`
+	ProjectID  sql.NullString `json:"project_id"`
+	ChannelKey any            `json:"channel_key"`
+	CreatedAt  int64          `json:"created_at"`
 }
 
 // One write statement serializes concurrent opens and first-message admission.
 func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, ensureEmptySession, arg.BotID, arg.ChannelKey, arg.CreatedAt)
+	row := q.db.QueryRowContext(ctx, ensureEmptySession,
+		arg.BotID,
+		arg.ProjectID,
+		arg.ChannelKey,
+		arg.CreatedAt,
+	)
 	var i Session
 	err := row.Scan(
 		&i.ID,

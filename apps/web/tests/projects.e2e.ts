@@ -31,7 +31,7 @@ test("Project Main keeps a draft separate from another Project and Dex", async (
     await dialog.getByLabel("Project name").fill(name);
     await dialog.getByRole("button", "Create project").tap();
     await expect(browser).toHaveURL(/\/b\/coordinator\/s\/\d+$/);
-    const box = screen.getByRole("textbox", "Message Coordinator");
+    const box = screen.getByRole("textbox", "Message " + name);
     await box.fill(name + " message");
     await box.press("Enter");
     await expect(screen.getByText("echo: " + name + " message", { exact: true })).toBeVisible();
@@ -54,7 +54,7 @@ test("Project Main keeps a draft separate from another Project and Dex", async (
   await expect(fork.first()).toBeVisible();
   await expect(edit.first()).toBeVisible();
   await browser.locator(`#desktop-sidebar nav[aria-label="Projects"] a[href="${first}"]`).tap();
-  await expect(screen.getByRole("textbox", "Message Coordinator")).toHaveValue("Dex draft");
+  await expect(screen.getByRole("textbox", "Message Dex")).toHaveValue("Dex draft");
   await expect(screen.getByRole("button", "Copy message", { exact: true })).toHaveCount(1);
   await screen.getByText("echo: Dex message", { exact: true }).hover();
   await app.screenshot("project-after");
@@ -226,45 +226,130 @@ test("Cherry and Dex track separate Tasks with one Coder", async ({ app, browser
   await approve(dex);
 });
 
-test("Coordinator settings stay read-only on a direct visit", async ({ app, browser, screen }) => {
-  await app.open("/");
+test("New session keeps an explicit clear across Bot changes and resets it on reopen", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-  await createProject({ client, body: { name: "North" }, throwOnError: true });
-  await createProject({ client, body: { name: "South" }, throwOnError: true });
 
-  const targets = "**/api/bots/coordinator/notification-targets";
-  await browser.route(targets, (route) => route.abort());
-  await app.open("/b/coordinator/bot");
-  await expect(screen.getByText("All projects share these read-only settings.")).toBeVisible();
-  await expect(
-    screen.getByText("Manage instructions and memory in your current project.", { exact: false }),
-  ).toBeVisible();
-  await expect(screen.getByRole("textbox", "Name", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("link", /^Open (North|South)$/)).toHaveCount(0);
-  await expect(browser).toHaveURL("/b/coordinator/bot");
-  await expect(screen.getByText("Could not load notification targets")).toBeVisible();
-  await expect(screen.getByText("No notification targets")).toHaveCount(0);
-  await browser.unroute(targets);
-  await screen.getByRole("button", "Try again").click();
-  await expect(screen.getByText("No notification targets")).toBeVisible();
-
-  const release = Promise.withResolvers<void>();
-  let held = false;
-  await browser.route("**/api/bots/coordinator", async (route) => {
-    held = true;
-    await release.promise;
-
-    return route.continue();
+  const { data: project } = await createProject({
+    client,
+    body: { name: "Session selection" },
+    throwOnError: true,
   });
 
-  try {
-    await app.open("/b/coordinator/integrations?section=secrets");
-    await expect.poll(() => held).toBe(true);
+  await app.open(`/b/coordinator/s/${project.mainSessionId}`);
+  await expect(browser.locator("#page-title")).toBeVisible();
+  await browser.keyboard.press("Meta+n");
+  const dialog = screen.getByRole("dialog", "New session");
+  const choice = dialog.getByRole("combobox", "Project", { exact: true });
+  const bot = dialog.getByRole("combobox", "Session Bot");
+  await expect(choice).toHaveValue(project.id);
+  await expect(bot).toHaveValue("coordinator");
+  await expect(dialog.getByRole("option", "Project default")).toHaveCount(1);
+  await choice.selectOption({ value: "" });
+  await expect(bot).toHaveValue("");
+  await expect(dialog.getByRole("button", "New session")).toBeDisabled();
+  await bot.selectOption({ value: "default" });
+  await expect(choice).toHaveValue("");
+  await browser.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await browser.keyboard.press("Meta+n");
+  await expect(choice).toHaveValue(project.id);
+  await expect(bot).toHaveValue("coordinator");
+  await browser.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await browser.keyboard.press("Meta+Shift+b");
+  const filter = screen.getByRole("combobox", "Filter by project");
+  await expect(filter).toHaveValue(project.id);
+  await filter.selectOption({ value: "" });
+  await expect(browser).toHaveURL("/board");
+  await browser.keyboard.press("Meta+n");
+  await expect(choice).toHaveValue("");
+});
+
+for (const entry of ["shortcut", "workspace search"]) {
+  test(`Board ${entry} waits for the current Session before choosing the Task project`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const { data: project } = await createProject({ client, body: { name: "Alpha" }, throwOnError: true });
+    const release = Promise.withResolvers<void>();
+    let held = false;
+    await browser.route("**/api/bots/coordinator/sessions/" + project.mainSessionId, async (route) => {
+      held = true;
+      await release.promise;
+
+      return route.continue();
+    });
+
+    try {
+      await app.open("/b/coordinator/s/" + project.mainSessionId);
+      await expect.poll(() => held).toBe(true);
+
+      const links = [
+        browser.locator('nav[aria-label="Workspace"] a[aria-label^="Board"]'),
+        browser.locator('a[aria-label="Expand Board to full page"]'),
+      ];
+
+      await Promise.all(
+        links.map(async (link) => {
+          await expect(link).toHaveAttribute("aria-disabled", "true");
+          expect(await link.getAttribute("href")).toBeNull();
+        }),
+      );
+
+      await expect(browser.locator("#page-title")).toBeVisible();
+
+      if (entry === "workspace search") {
+        await browser.keyboard.press("Meta+k");
+        const search = screen.getByRole("combobox", "Search workspace");
+        await search.fill("Board");
+        await search.press("Enter");
+        await expect(search).toBeVisible();
+      } else await browser.keyboard.press("Meta+Shift+b");
+    } finally {
+      release.resolve();
+    }
+
+    await expect(screen.getByRole("combobox", "Filter by project")).toHaveValue(project.id);
+    await screen.getByRole("button", "New task", { exact: true }).click();
+    await expect(
+      screen.getByRole("dialog", "New task").getByRole("combobox", "Project", { exact: true }),
+    ).toHaveValue(project.id);
+  });
+}
+
+test("Shared Bot links only open an explicitly identified project", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const { data: north } = await createProject({ client, body: { name: "North" }, throwOnError: true });
+  await createProject({ client, body: { name: "South" }, throwOnError: true });
+
+  async function checkList(path: string) {
+    await app.open("/b/coordinator/" + path);
+    await expect(browser).toHaveURL("/projects");
+    await expect(screen.getByText(/Coordinator/)).toHaveCount(0);
     await expect(screen.getByRole("button", "Add secret")).toHaveCount(0);
-  } finally {
-    release.resolve();
   }
 
-  await expect(screen.getByText("All projects share these read-only integrations.")).toBeVisible();
-  await expect(screen.getByRole("button", "Add secret")).toHaveCount(0);
+  await checkList("bot");
+  await checkList("integrations?section=secrets");
+  await checkList("bot?project=none");
+  await checkList("bot?project=" + north.id + "&project=none");
+  await app.open("/b/coordinator/integrations?project=" + north.id);
+  await expect(browser).toHaveURL("/projects/" + north.id + "/settings");
+  await expect(screen.getByText(/Coordinator/)).toHaveCount(0);
+  await app.open("/b/coordinator/skills?project=" + north.id);
+  await expect(browser).toHaveURL("/projects/" + north.id + "/settings");
+  const { data: ordinary } = await createBot({ client, body: { name: "Coordinator" }, throwOnError: true });
+  await app.open("/b/" + ordinary.id + "/bot");
+  await expect(screen.getByRole("textbox", "Name", { exact: true })).toBeVisible();
+  await app.open("/b/" + ordinary.id);
+  await expect(screen.getByRole("textbox", "Message Coordinator")).toBeVisible();
 });

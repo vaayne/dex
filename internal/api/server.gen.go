@@ -3977,12 +3977,14 @@ type TaskBlockerKind string
 
 // TaskCreate defines model for TaskCreate.
 type TaskCreate struct {
-	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
-	AssigneeBotId      string            `json:"assigneeBotId"`
-	Note               *string           `json:"note,omitempty"`
-	ProjectId          *string           `json:"projectId,omitempty"`
-	Status             *TaskCreateStatus `json:"status,omitempty"`
-	Title              string            `json:"title"`
+	AcceptanceCriteria *string `json:"acceptanceCriteria,omitempty"`
+	AssigneeBotId      string  `json:"assigneeBotId"`
+	Note               *string `json:"note,omitempty"`
+
+	// ProjectId Empty or omitted means no Project. Otherwise supply an existing Project ID.
+	ProjectId db.ProjectChoice  `json:"projectId,omitempty"`
+	Status    *TaskCreateStatus `json:"status,omitempty"`
+	Title     string            `json:"title"`
 }
 
 // TaskCreateStatus defines model for TaskCreate.Status.
@@ -4525,6 +4527,12 @@ type SetPrimaryNotificationTargetJSONBody struct {
 	TargetId string `json:"targetId"`
 }
 
+// CreateBotSessionJSONBody defines body for CreateBotSession for application/json ContentType.
+type CreateBotSessionJSONBody struct {
+	// ProjectId Empty or omitted means no Project. Otherwise supply an existing Project ID.
+	ProjectId db.ProjectChoice `json:"projectId,omitempty"`
+}
+
 // AbortSessionParams defines parameters for AbortSession.
 type AbortSessionParams struct {
 	// RunTarget Required on Bot Main and Project Main. Use the task target from the snapshot or run event. Omit for other sessions.
@@ -4898,6 +4906,9 @@ type UpdateBotSkillJSONRequestBody = SkillUpdateInput
 
 // SetPrimaryNotificationTargetJSONRequestBody defines body for SetPrimaryNotificationTarget for application/json ContentType.
 type SetPrimaryNotificationTargetJSONRequestBody SetPrimaryNotificationTargetJSONBody
+
+// CreateBotSessionJSONRequestBody defines body for CreateBotSession for application/json ContentType.
+type CreateBotSessionJSONRequestBody CreateBotSessionJSONBody
 
 // ClearContextJSONRequestBody defines body for ClearContext for application/json ContentType.
 type ClearContextJSONRequestBody ClearContextJSONBody
@@ -15148,6 +15159,7 @@ func (response ListSessionsdefaultJSONResponse) VisitListSessionsResponse(w http
 
 type CreateBotSessionRequestObject struct {
 	BotId string `json:"botId"`
+	Body  *CreateBotSessionJSONRequestBody
 }
 
 type CreateBotSessionResponseObject interface {
@@ -24976,6 +24988,16 @@ func (sh *strictHandler) CreateBotSession(w http.ResponseWriter, r *http.Request
 	var request CreateBotSessionRequestObject
 
 	request.BotId = botId
+
+	var body CreateBotSessionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.CreateBotSession(ctx, request.(CreateBotSessionRequestObject))

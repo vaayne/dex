@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/db"
 	"github.com/vaayne/dex/internal/db/sqlc"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/runner/outbound"
@@ -67,7 +68,7 @@ func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry 
 }
 
 type CreateTaskParams struct {
-	ProjectID          string
+	Selection          db.ProjectChoice
 	AssigneeBotID      string
 	Title              string
 	AcceptanceCriteria string
@@ -76,7 +77,7 @@ type CreateTaskParams struct {
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if !actor.canWriteTask(source) {
+	if !actor.canWriteTask(source) || actor.kind != ActorOwner && !p.Selection.Matches(actor.projectID) {
 		return sqlc.Task{}, ErrForbidden
 	}
 	return l.createTask(ctx, actor, p, now)
@@ -99,13 +100,13 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}
-	if actor.kind == ActorOwner && p.ProjectID != "" {
-		if _, err := l.q.GetProject(ctx, p.ProjectID); errors.Is(err, sql.ErrNoRows) {
+	if actor.kind == ActorOwner {
+		actor.projectID, err = p.Selection.OwnerProject(ctx, l.q)
+		if errors.Is(err, sql.ErrNoRows) {
 			return sqlc.Task{}, ErrInvalid
 		} else if err != nil {
 			return sqlc.Task{}, err
 		}
-		actor.projectID = sql.NullString{String: p.ProjectID, Valid: true}
 	}
 	var binding sqlc.SessionStorage
 	if actor.botID == "coordinator" && actor.projectID.Valid {

@@ -1,4 +1,5 @@
-import { projectResources, useProjectNavigation } from "../lib/project-navigation";
+import { projectBot } from "../lib/bot-scope";
+import { projectResources, useProjectRoutes } from "../lib/project-navigation";
 import { useCurrentCLI } from "../components/provider-quota";
 import { SessionStatusIcon } from "../components/session-status";
 import { BotAvatar } from "../components/bot-avatar";
@@ -205,7 +206,7 @@ function Session({
   if (waitingSession !== nextWaiting) setWaitingSession(nextWaiting);
 
   const projectId = confirmedSession?.projectId;
-  const resource = useProjectNavigation();
+  const { resource, projectLoading } = useProjectRoutes();
   const href = useLocation({ select: (location) => location.href });
   const isAutomation = confirmedSession?.channel === "automation";
   const eventSession = readOnly || isEventSession(confirmedSession);
@@ -237,6 +238,8 @@ function Session({
 
   // Both Main views stop the observed run. Only Bot Main sets Session.main.
   const projects = useQuery({ ...listProjectsOptions(), enabled: !!confirmedSession?.projectId });
+
+  const displayBot = projectBot(settings.bot, projects.data?.projects, projectId);
 
   const isMain =
     main ||
@@ -928,8 +931,8 @@ function Session({
         {clear.refused ? (
           <div role="alert">
             <Note tone="warn">
-              <strong className="font-medium">Context not cleared.</strong> {settings.bot.name} is working.
-              Wait for the reply or stop it, then try again.
+              <strong className="font-medium">Context not cleared.</strong> {displayBot.name} is working. Wait
+              for the reply or stop it, then try again.
             </Note>
           </div>
         ) : null}
@@ -983,7 +986,7 @@ function Session({
           <QuestionCard
             key={openQuestion.id}
             question={openQuestion}
-            botName={settings.bot.name}
+            botName={displayBot.name}
             pending={sendPaused || send.isPending || !!runnerBlock || settingsPending}
             autoFocus={visible}
             stoppable={stoppable}
@@ -1086,7 +1089,7 @@ function Session({
           pending={pending}
           disabledReason={reason}
           sendPaused={sendPaused}
-          placeholder={`Message ${settings.bot.name}`}
+          placeholder={`Message ${displayBot.name}`}
           visible={visible}
           onSend={(text, mode) => sendFromComposer(text, mode)}
           onStop={handleStop}
@@ -1117,7 +1120,7 @@ function Session({
   );
 
   const runningLabel =
-    running && !state.retry ? runningStatusLabel(items, settings.bot.name, state.cli) : undefined;
+    running && !state.retry ? runningStatusLabel(items, displayBot.name, state.cli) : undefined;
 
   const showingPreview = connection !== "ready" && items.length === 0 && Boolean(previewItems?.length);
   const displayedItems = showingPreview && previewItems ? previewItems : items;
@@ -1197,7 +1200,7 @@ function Session({
           </div>
         ) : runningLabel ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
-            <BotAvatar bot={settings.bot} size={24} thinking />
+            <BotAvatar bot={displayBot} size={24} thinking />
             {resuming ? <span role="status">Runner reconnected. {runningLabel}</span> : runningLabel}
           </div>
         ) : null}
@@ -1286,13 +1289,13 @@ function Session({
                     <div className="dex-rise-in mb-6 px-2 text-center">
                       <div className="dex-empty-halo relative mx-auto mb-4 flex w-fit items-center justify-center">
                         <BotAvatar
-                          bot={settings.bot}
+                          bot={displayBot}
                           size={72}
                           className="relative size-18 rounded-3xl border-2 border-popover shadow-inset-card text-2xl"
                         />
                       </div>
                       <p className="font-display text-4xl leading-dex-display font-dex-display tracking-[-0.035em] text-balance text-foreground">
-                        {`What should ${settings.bot.name} do?`}
+                        {`What should ${displayBot.name} do?`}
                       </p>
                       <p className="mt-2 max-w-md mx-auto text-dex-prose leading-relaxed text-muted-foreground">
                         Dex can search, write, and track work on your Board.
@@ -1326,7 +1329,7 @@ function Session({
                         </InsetCard>
                       ))}
                     </div>
-                  ) : blank ? (
+                  ) : blank && !settings.bot.settingsReadOnly ? (
                     <>
                       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <InsetCard className="hover:border-input transition-colors">
@@ -1369,7 +1372,12 @@ function Session({
                               <span className="text-muted-foreground">{sessionTime(latest.updatedAt)}</span>
                             </Link>
                           ) : (
-                            <Link to="/board" className={welcomeLinkClass}>
+                            <Link
+                              to="/board"
+                              {...resource("/board")}
+                              disabled={projectLoading}
+                              className={welcomeLinkClass}
+                            >
                               <span className="font-medium">Board</span>
                               <span className="text-muted-foreground">Automations</span>
                             </Link>

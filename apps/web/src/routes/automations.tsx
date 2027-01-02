@@ -1,6 +1,7 @@
+import { projectFromFilter } from "../lib/creation";
 import { ProjectSelect } from "../components/project-nav";
 import { playHaptic } from "../lib/native-host";
-import { useBotSettings, useBotId } from "../lib/bot-scope";
+import { projectBot, useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -161,7 +162,7 @@ function AutomationsSection({
   onBotFilterChange?: (bot?: string) => void;
 }) {
   const bots = useQuery(listBotsOptions());
-  const botList = bots.data?.bots ?? [];
+  const botList = (bots.data?.bots ?? []).map((b) => projectBot(b));
   const activeBot = botFilter ? botList.find((b) => b.id === botFilter) : undefined;
 
   const automations = useQuery({
@@ -174,9 +175,12 @@ function AutomationsSection({
   const list = automations.data?.automations ?? [];
   const on = list.filter((a) => a.enabled).length;
   const botById = new Map(botList.map((b) => [b.id!, b]));
-  const eligibleBots = botList.filter((b) => Boolean(b.modelId));
+  const initialProject = projectFromFilter(project) || undefined;
+  const selectableBots = initialProject ? botList : botList.filter((b) => !b.settingsReadOnly);
+  const eligibleBots = selectableBots.filter((b) => Boolean(b.modelId));
+
   // Every automation uses its bot model. Without one, a new automation could not run.
-  const noModel = activeBot ? !activeBot.modelId : bots.isSuccess && eligibleBots.length === 0;
+  const noModel = activeBot ? !eligibleBots.includes(activeBot) : bots.isSuccess && eligibleBots.length === 0;
 
   const defaultCreateBotId = activeBot?.id ?? eligibleBots[0]?.id ?? botList[0]?.id ?? "default";
 
@@ -300,9 +304,9 @@ function AutomationsSection({
 
       {create ? (
         <AutomationDialog
-          initialProject={project === "none" ? undefined : project}
+          initialProject={initialProject}
           botId={defaultCreateBotId}
-          selectableBots={activeBot ? undefined : botList}
+          selectableBots={activeBot ? undefined : selectableBots}
           onClose={() => setCreate(false)}
         />
       ) : null}
@@ -535,7 +539,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
     );
 
   const data = automation.data;
-  const botName = settings.data?.bot.name ?? "the bot";
+  const botName = settings.data ? projectBot(settings.data.bot).name : "the bot";
   const byRun = new Map((items ?? []).map((item) => [item.runId, item]));
 
   return (

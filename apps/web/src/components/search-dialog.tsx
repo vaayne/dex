@@ -1,8 +1,8 @@
+import { editableBotsOptions } from "../lib/bot-scope";
 import { useProjectNavigation } from "../lib/project-navigation";
 import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotAvatar } from "./bot-avatar";
 import { workspaceMatches } from "./search-results";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
@@ -11,6 +11,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/draw
 
 type SearchDialogProps = {
   open: boolean;
+  onBoard: (onReady: () => void) => void;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => HTMLElement | true;
 };
@@ -23,18 +24,24 @@ export function SearchDialog({ open, ...props }: SearchDialogProps) {
   return open ? <OpenPalette {...props} /> : null;
 }
 
-function OpenPalette({ onOpenChange, returnFocus }: Omit<SearchDialogProps, "open">) {
+function OpenPalette({ onOpenChange, returnFocus, onBoard }: Omit<SearchDialogProps, "open">) {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigated = useRef(false);
   const finalFocus = () => (navigated.current ? false : returnFocus());
   const [mobile] = useState(() => matchMedia("(width < 40rem)").matches);
   const navigate = useNavigate();
   const resource = useProjectNavigation();
-  const bots = useQuery(listBotsOptions()).data?.bots ?? [];
+  const bots = useQuery(editableBotsOptions()).data?.bots ?? [];
 
-  function open(href: string) {
+  function closeForNavigation() {
     navigated.current = true;
     onOpenChange(false);
+  }
+
+  function open(href: string) {
+    if (href === "/board") return onBoard(closeForNavigation);
+
+    closeForNavigation();
     void navigate({ to: href, ...resource(href) });
   }
 

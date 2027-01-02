@@ -142,7 +142,7 @@ test("landscape system Back returns to filtered Projects", async ({ app, browser
 
   const before = await y();
   await browser.locator(row).tap();
-  await screen.getByRole("textbox", "Message Coordinator").waitFor();
+  await screen.getByRole("textbox", /^Message Turn /).waitFor();
   const href = new URL(await browser.url()).pathname;
   await back();
   await expect(browser).toHaveURL("/projects");
@@ -151,7 +151,7 @@ test("landscape system Back returns to filtered Projects", async ({ app, browser
   await screen.getByRole("button", "New project").tap();
   await screen.getByLabel("Project name").fill("Turn new");
   await screen.getByRole("button", "Create project").tap();
-  await screen.getByRole("textbox", "Message Coordinator").waitFor();
+  await screen.getByRole("textbox", /^Message Turn /).waitFor();
   await back();
   await expect(browser).toHaveURL("/projects");
   await expect(search).toHaveValue("Turn");

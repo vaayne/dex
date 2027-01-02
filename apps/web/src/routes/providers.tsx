@@ -201,7 +201,7 @@ function ProviderRow({
           </span>
         ) : null}
         <span className="col-start-2 row-start-1 flex items-center gap-2 @lg:col-start-3">
-          <BotAvatarStack bots={users} />
+          <BotAvatarStack bots={users.filter((bot) => !bot.settingsReadOnly)} />
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </span>
       </Button>
@@ -338,8 +338,8 @@ function RemoveProvider({
     >
       {readOnly.length ? (
         <Note tone="warn">
-          {readOnly.map((bot) => bot.name).join(", ")} has read-only settings. Models from this provider will
-          stop working. Choose another model in the session.
+          Project sessions using models from this provider will stop working. Choose another model in the
+          session.
         </Note>
       ) : null}
       {remove.isSuccess && replace.isError ? (

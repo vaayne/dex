@@ -1,9 +1,9 @@
+import { editableBotsOptions } from "../lib/bot-scope";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createChannelMutation,
-  listBotsOptions,
   listChannelsOptions,
   listProjectsOptions,
   setChannelTargetMutation,
@@ -42,7 +42,7 @@ export function ChannelDestination({
   editor?: boolean;
 }) {
   const projects = useQuery(listProjectsOptions());
-  const bots = useQuery(listBotsOptions());
+  const bots = useQuery(editableBotsOptions());
   const byName = Map.groupBy(projects.data?.projects ?? [], (p) => p.name);
 
   const selected = keyOf(binding.target);

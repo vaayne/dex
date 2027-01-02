@@ -24,7 +24,7 @@ test("Session settings show the inherited working directory on desktop and phone
   });
 
   await app.open("/b/coordinator/s/" + data.mainSessionId);
-  await screen.getByRole("textbox", "Message Coordinator").fill("Draft");
+  await screen.getByRole("textbox", "Message Atlas").fill("Draft");
   const button = (name: string) => screen.getByRole("button", name, { exact: true });
   const settings = button("Session settings");
 

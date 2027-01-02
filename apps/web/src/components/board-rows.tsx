@@ -24,7 +24,7 @@ export function NeedsYouRows({
   items: ReturnType<typeof attentionItems>;
   tasks?: TaskSummary[];
   groups: ReturnType<typeof partitionBoardTasks>;
-  botOf: (id: string) => RowBotIdentity;
+  botOf: (id: string, projectId?: string) => RowBotIdentity;
   onNavigate?: () => void;
   selectedTaskKey?: string;
   onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
@@ -57,7 +57,7 @@ export function NeedsYouRows({
           onSelectTask={onSelectTask}
           key={task.id}
           task={task}
-          bot={botOf(task.assigneeBotId)}
+          bot={botOf(task.assigneeBotId, task.projectId)}
           kind="review"
         />
       ))}
@@ -68,7 +68,7 @@ export function NeedsYouRows({
           onSelectTask={onSelectTask}
           key={task.id}
           task={task}
-          bot={botOf(task.assigneeBotId)}
+          bot={botOf(task.assigneeBotId, task.projectId)}
           kind="attention"
         />
       ))}
@@ -85,7 +85,7 @@ export function BoardAttentionControls({
 }: {
   setup: ReturnType<typeof attentionItems>["setup"];
   heldEvents: ReturnType<typeof attentionItems>["held"];
-  botOf: (id: string) => RowBotIdentity;
+  botOf: (id: string, projectId?: string) => RowBotIdentity;
   onNavigate?: () => void;
 }) {
   return (

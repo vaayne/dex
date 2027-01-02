@@ -449,6 +449,9 @@ export type TaskSession = {
 };
 
 export type TaskCreate = {
+    /**
+     * Empty or omitted means no Project. Otherwise supply an existing Project ID.
+     */
     projectId?: string;
     title: string;
     status?: 'ready' | 'in_progress';
@@ -6806,7 +6809,12 @@ export type ListSessionsResponses = {
 export type ListSessionsResponse = ListSessionsResponses[keyof ListSessionsResponses];
 
 export type CreateBotSessionData = {
-    body?: never;
+    body?: {
+        /**
+         * Empty or omitted means no Project. Otherwise supply an existing Project ID.
+         */
+        projectId?: string;
+    };
     path: {
         botId: string;
     };

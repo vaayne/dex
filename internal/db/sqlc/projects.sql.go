@@ -146,6 +146,32 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 	return items, nil
 }
 
+const pinProjectLocations = `-- name: PinProjectLocations :execrows
+UPDATE sessions SET
+    runner_id = coalesce(json_extract(p.workdir, '$.runnerId'), 'local'),
+    cwd = coalesce(nullif(sessions.cwd, ''), json_extract(p.workdir, '$.path'), '')
+FROM projects p
+WHERE sessions.project_id = p.id AND p.id = ?1 AND sessions.runner_id = ''
+  AND (sessions.id = ?2 OR (?2 = 0 AND
+    (sessions.execution_id IS NOT NULL OR EXISTS (
+      SELECT 1 FROM submissions u WHERE u.session_id = sessions.id AND u.status = 'pending'
+    ))))
+`
+
+type PinProjectLocationsParams struct {
+	Project string `json:"project"`
+	Session int64  `json:"session"`
+}
+
+// Freeze the old default before admission or a Project edit, including legacy executions.
+func (q *Queries) PinProjectLocations(ctx context.Context, arg PinProjectLocationsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pinProjectLocations, arg.Project, arg.Session)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = ?1, icon = ?2, description = ?3,
     instructions = ?4, workdir = ?5, updated_at = ?6

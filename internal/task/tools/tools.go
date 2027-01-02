@@ -149,7 +149,7 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 	}
 	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
-			AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
+			Selection: a.Project, AssigneeBotID: assignee, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, sql.ErrNoRows) {
 			return TaskInfo{}, invalid("assigneeBotId must identify an active Bot")
@@ -164,6 +164,9 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
 		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
+			return TaskEntryInfo{}, err
+		}
+		if err := actor.CheckProject(task); err != nil {
 			return TaskEntryInfo{}, err
 		}
 		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Review: a.Review, Kind: a.Kind, Content: a.Content, AnswersQuestionID: a.AnswersQuestionID}, now)
@@ -189,6 +192,9 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := lookupTask(ctx, q, a.ID)
 		if err != nil {
+			return TaskInfo{}, err
+		}
+		if err := actor.CheckProject(task); err != nil {
 			return TaskInfo{}, err
 		}
 		task, err = l.UpdateFromBot(ctx, actor, source, task, p, a.Result, now)

@@ -54,19 +54,19 @@ RETURNING *;
 
 -- name: EnsureEmptySession :one
 -- One write statement serializes concurrent opens and first-message admission.
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, bot_id, channel_key, title, created_at, project_id)
 VALUES (
     (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
     @bot_id,
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
-            AND c.project_id IS NULL AND c.forked_from IS NULL
+            AND c.project_id IS sqlc.narg(project_id) AND c.parent_id IS NULL AND c.execution_id IS NULL AND c.forked_from IS NULL
             -- A Task wake marks a delivery Session, current or retired.
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
     ), @channel_key),
-    '', @created_at
+    '', @created_at, sqlc.narg(project_id)
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;

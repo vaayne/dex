@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
@@ -227,18 +228,20 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 const listToolTasks = `-- name: ListToolTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.project_id, t.owner_bot_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(?1 AS TEXT) = '' OR t.assignee_bot_id = ?1)
-AND (CAST(?2 AS TEXT) = 'all' OR t.status = ?2
-  OR (?2 = 'open' AND t.status NOT IN ('done', 'cancelled')))
+AND t.project_id IS ?2
+AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
+  OR (?3 = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50
 `
 
 type ListToolTasksParams struct {
-	BotID        string `json:"bot_id"`
-	StatusFilter string `json:"status_filter"`
+	BotID        string         `json:"bot_id"`
+	ProjectID    sql.NullString `json:"project_id"`
+	StatusFilter string         `json:"status_filter"`
 }
 
 func (q *Queries) ListToolTasks(ctx context.Context, arg ListToolTasksParams) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listToolTasks, arg.BotID, arg.StatusFilter)
+	rows, err := q.db.QueryContext(ctx, listToolTasks, arg.BotID, arg.ProjectID, arg.StatusFilter)
 	if err != nil {
 		return nil, err
 	}

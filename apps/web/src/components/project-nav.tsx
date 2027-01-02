@@ -236,6 +236,8 @@ function CreateProject({
 }
 
 export function ProjectSelect({
+  className,
+  id,
   value,
   onChange,
   filter = false,
@@ -244,14 +246,17 @@ export function ProjectSelect({
   value?: string;
   onChange: (value?: string) => void;
   filter?: boolean;
+  className?: string;
+  id?: string;
   disabled?: boolean;
 }) {
   const projects = useQuery(listProjectsOptions());
 
   return (
     <Select
+      id={id}
       aria-label={filter ? "Filter by project" : "Project"}
-      className="min-w-0 max-w-48"
+      className={className ?? "min-w-0 max-w-48"}
       disabled={disabled}
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value || undefined)}

@@ -20,6 +20,10 @@ work as `done`.
 Source: [task-board.html](../assets/src/task-board.html).
 
 A Task created with `task_new` keeps the source Session's optional Project.
+Board and Session creation let the Owner select a Project independently of
+the Bot. An empty `projectId` selects no Project. An omitted ID inherits the
+calling Session’s Project in tools and selects no Project over HTTP. Tools
+cannot change membership. The same rules apply to `session_new`.
 Board and the Project Tasks view open the same Task by key. The detail
 view shows the current Project name or `No project` below the title.
 The Status and Executor controls stay together below the heading.
