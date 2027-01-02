@@ -136,8 +136,10 @@ avatars in the first column. Style the footer Quota entry as a lightweight borde
 navigation row (`rounded-dex-field`, matching Settings) showing the current provider's
 full name and single tightest window summary (hiding the period prefix below
 208px) or `Quota` with a status dot when no provider is scoped. Keep at least
-44px touch targets on coarse-pointer hosts. Anchor the footer below the
-scrolling Bots list. Keep Session navigation out of the left sidebar.
+44px touch targets on coarse-pointer hosts. Anchor the stacked Quota + Settings footer below the
+scrolling Bots list in both the docked sidebar and the mobile drawer. On native
+hosts with `switchWorkspace`, the top brand row acts as the single workspace
+switcher. Keep Session navigation out of the left sidebar.
 
 **Session rail and Session Switcher.** On wide desktop and tablet Chat
 (`1024 px` or wider with a main stage beside the left sidebar at least
@@ -152,9 +154,14 @@ and opens as a right drawer on narrow screens. Keep the ⌘⌥B shortcut.
 Show Remote desktop beside it when available. On compact screens the effective
 Runner must be online or already open. Legacy native phone `/bots` rows stay clean without per-row settings gears (desktop
 `/bots` keeps its settings gear).
-Pointer Web and macOS Chat show work across Bots in both the docked rail
-and the drawer at any width. Omit the Bot filter and its space. Keep the Bot choice
-on the full Board and in phone and tablet Chat. Search matches Tasks and
+Both desktop and mobile Board views share the same `Filter Board by Bot`
+dropdown (with `<optgroup label="Projects">` for Project filtering) applying
+Option 1 tree-owner semantics: Project/Task Owner owns the entire subtree,
+child Sessions inherit ownership, and executing Bot is shown as auxiliary
+metadata when different from the owner. Both the docked rail and drawer render
+true multi-level trees (`Task → Delivery → Child → Grandchild`, `Standalone →
+Child → Grandchild`, including cross-Bot chains) reconstructed in O(K) per
+branch, capping visual indentation at depth 3 with `↳` markers beyond. Search matches Tasks and
 Sessions. Desktop Chat uses the current listed Bot for new Sessions and as
 the default Task assignee. Disable creation until that Bot is available.
 Keep Main chat in the Bot navigation. Group work by pins, decisions, activity, and recent history.
@@ -782,9 +789,9 @@ sets the order of the shell and workspace changes.
   390 × 450px. Use one unified Session Header. On Chat routes, the desktop header
   shows a direct `[BotAvatar + Bot name]` link to Main chat beside `/`, the linked
   `T-xxx` Task key and status when present, and the static Session title. On
-  phones, the single-line header shows only `[BotAvatar + Bot name]` on Main
-  chat or `[BotAvatar + current Session title]` on non-Main sessions, with no
-  subtitles, status badges, or Task context bar below. Use the shared PanelRight icon
+  phones, the single-line header shows `[BotAvatar + Bot name]` on Main
+  chat or `[BotAvatar + optional T-xxx link + current Session title]` on
+  non-Main sessions, with no subtitles or Task context bar below. Use the shared PanelRight icon
   and the available Remote desktop action. The regular full-screen remote
   toolbar also opens Board directly. Phone `/bots` rows omit per-row settings
   gears (desktop `/bots` keeps them). On Bot sub-pages, show a breadcrumb and
@@ -804,7 +811,10 @@ sets the order of the shell and workspace changes.
   context controls, and the tomato Send action. On narrow panes, keep
   attachments (`+`), input, sliders toggle, and primary action on one compact
   row with 44×44 touch targets; when expanded, move the input onto its own
-  full-width row above the controls.
+  full-width row above a single left-aligned horizontal settings strip
+  (`Model` + `Location`, truncated cleanly with no wrapping) and a bottom
+  action row (`+` and settings toggle on the left, Context ring and Send/Stop/
+  split button on the right).
   Location opens an `AdaptiveOverlay` for Runner selection and working directory browsing.
   Show the Context ring only when usage is available. The ring opens usage
   details. A single line without attachments takes about 54px with settings

@@ -36,9 +36,30 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   settled user reply per Bot (up to 160 characters plus timestamp and `unread`).
   Only Bot Main (`isBotMain = main || confirmedSession?.main === true`) uses
   visibility-driven mark-seen; Project Main keeps ordinary Session semantics.
-- **OS services:** Native owns the connection screen, secure credentials,
-  the workspace switcher, file pickers, the separate HTML preview, notices,
-  the status widget, Live Activities, and macOS Quick Ask.
+- **Shared local shell (`shell.html` / `DexShellWebView`):** Connection,
+  token sign-in, workspace switching, incompatible-server recovery, and Quick
+  Ask notices reuse the React `WorkspaceAccessSurface` loaded from an isolated,
+  offline Vite bundle (`connect-src 'none'`). Native passes only sanitized
+  status snapshots; typed tokens travel strictly from the local form to Go
+  `core.Secrets` and never enter state snapshots, logs, or remote pages.
+- **macOS Quick Ask (`/quick-ask`):** The floating panel mounts the shared
+  `/quick-ask` Web route inside the existing Router (`AppProvider`,
+  `QueryClientProvider`, `BotContext`), keeping drafts and retry IDs across
+  hide/show while pausing `useChangeStream` and Session SSE while hidden. Links,
+  Task/Artifact jumps, and Fork drafts hand off to the main window via a
+  structured `openMain` message bound to the active mount generation
+  (`activeMount.id`). Native blocks `tailRemote` viewer messages inside Quick Ask
+  before host dispatch.
+- **Android isolation:** `WorkspaceView.java` uses `androidx.webkit`
+  `MULTI_PROFILE` (`dex-ws-<uuid>`) with strict profile verification and per-
+  profile `CookieManager`. When falling back to shared storage, a unified mount
+  cleanup gate backed by `dex.last-shared-origin` (migrating legacy
+  `dex.origin`) clears and verifies cookies before mounting a different origin
+  or port; forgetting a non-current workspace never calls global
+  `ClearWebsiteData`.
+- **OS services:** Native owns secure credentials, platform file pickers, the
+  separate HTML preview, notices, the status widget, Live Activities, and
+  macOS Quick Ask window/hotkey management.
 
 ## Connection and sign-in
 
