@@ -237,6 +237,9 @@ async function handleLine(line) {
       const openingEntry = opening.get(p.handleId);
       if (openingEntry) {
         openingEntry.canceled = true;
+        if (ctrl.openGate) {
+          fs.writeFileSync(ctrl.openGate + ".closing", String(p.handleId));
+        }
         await openingEntry.done;
         const lateSid = handles.get(p.handleId);
         if (lateSid !== undefined && !ctrl.keepLockOnClose) {
@@ -718,9 +721,13 @@ func TestUserRemoteCodexColdCompactCancelCleansLateWriter(t *testing.T) {
 		return err == nil, err
 	})
 
-	// Cancel HTTP compact: both the Runner-local serve_dexoar.go cleanup and the
-	// engine late-handle cleanup race-proof the writer shutdown.
+	// Cancel HTTP compact and wait until the remote sidecar observes session.close
+	// while session.open is still blocked on the gate before releasing it.
 	cancelHTTP()
+	eventually(t, "remote session.close reached opening handle", func() (bool, any) {
+		_, err := os.Stat(gate + ".closing")
+		return err == nil, err
+	})
 	if err := os.WriteFile(gate+".release", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

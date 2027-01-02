@@ -1447,7 +1447,7 @@ func TestDexOARLocalOpenCancelCleansLateWriter(t *testing.T) {
 			gate := filepath.Join(t.TempDir(), "gate")
 			h.writeCtrl(t, map[string]any{"openGate": gate, "openGateResume": secretThread})
 
-			pooled := strings.HasSuffix(mode, "pooled")
+			pooled := strings.HasSuffix(mode, "-pooled")
 			var ref Ref
 			if pooled {
 				ref = h.newRef(t)
