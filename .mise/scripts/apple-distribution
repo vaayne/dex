@@ -22,13 +22,13 @@ ensure_private_dir() {
     echo "Refusing empty or symlink directory: $dir" >&2
     return 1
   fi
-  mkdir -p "$dir"
-  chmod 700 "$dir"
+  mkdir -p "$dir" || return 1
+  chmod 700 "$dir" || return 1
   if [[ ! -d "$dir" || -L "$dir" || ! -O "$dir" ]]; then
     echo "Directory is not owned by the current user or is a symlink: $dir" >&2
     return 1
   fi
-  (cd "$dir" && pwd -P)
+  (cd "$dir" && pwd -P) || return 1
 }
 
 if [[ -n "${DEX_APPLE_STATE_DIR:-}" ]]; then

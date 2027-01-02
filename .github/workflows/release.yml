@@ -231,13 +231,10 @@ jobs:
           grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
           xcrun stapler validate "$archive"
           mount=$(mktemp -d)
-          mounted=false
           cleanup_mount() {
             local status=$?
             trap - EXIT INT TERM
-            if [[ $mounted == true ]]; then
-              hdiutil detach "$mount" 2>/dev/null || hdiutil detach -force "$mount" 2>/dev/null || true
-            fi
+            hdiutil detach "$mount" 2>/dev/null || hdiutil detach -force "$mount" 2>/dev/null || true
             rmdir "$mount" 2>/dev/null || true
             exit "$status"
           }
@@ -245,7 +242,6 @@ jobs:
           trap 'exit 130' INT
           trap 'exit 143' TERM
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
-          mounted=true
           app="$mount/Dex.app"
           codesign --verify --deep --strict "$app"
           spctl --assess --type execute --verbose "$app"
