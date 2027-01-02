@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       self_hosted_mac:
-        description: "Run the Mac server smoke test on the Mac mini."
+        description: "Use the Mac mini for Release Mac app, Darwin signing, and smoke jobs. Clear to use GitHub-hosted macos-26 (TestFlight still runs separately on main VERSION push)."
         type: boolean
         default: true
 
@@ -12,6 +12,7 @@ permissions: {}
 
 concurrency:
   group: release-stable-orchestration-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 jobs:

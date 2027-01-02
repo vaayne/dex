@@ -8,18 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       self_hosted_mac:
-        description: "Run the Mac server smoke test on the Mac mini for trusted refs."
+        description: "Use the Mac mini for trusted Mac release jobs. Clear to use GitHub-hosted macos-26."
         type: boolean
         default: true
       resume_mac:
         description: "Resume missing Mac files for an existing release only"
         type: boolean
         default: false
-      tag:
-        description: "Optional tag to release (defaults to v<VERSION>)"
-        required: false
-        type: string
-
       expected_sha:
         description: "Optional exact source commit for automated dispatch"
         type: string
@@ -29,10 +24,13 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   prepare:
     name: Prepare release
+    if: github.repository == 'vaayne/dex'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -56,36 +54,65 @@ jobs:
         env:
           SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           RESUME_MAC: ${{ inputs.resume_mac }}
-          INPUT_TAG: ${{ inputs.tag }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [[ -n "$EXPECTED_SHA" && "$EXPECTED_SHA" != "$(git rev-parse HEAD)" ]]; then
+          if [[ $GITHUB_REPOSITORY != vaayne/dex ]]; then
+            echo 'Release only runs in vaayne/dex.' >&2
+            exit 1
+          fi
+          if [[ -n "${INPUT_TAG:-}" ]]; then
+            echo 'Arbitrary tag input is not supported. Use VERSION on a release/* branch or push a trusted tag.' >&2
+            exit 1
+          fi
+          if [[ -n "${EXPECTED_SHA:-}" && "$EXPECTED_SHA" != "$(git rev-parse HEAD)" ]]; then
             echo 'Release branch moved before dispatch. Restore the reviewed commit and inspect the run.' >&2
             exit 1
           fi
-          runner='["macos-26"]'
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && ( $SELF_HOSTED_MAC == true || $RESUME_MAC == true ) ]]; then
-            if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ || -n "$INPUT_TAG" ]]; then
-              echo 'Select a trusted release/* branch and leave tag empty for the Mac mini or a resume.' >&2
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ ]]; then
+              echo 'Select a trusted single-level release/* branch for manual releases.' >&2
               exit 1
             fi
-            if [[ $SELF_HOSTED_MAC == true && $GITHUB_REPOSITORY == vaayne/dex ]]; then
-              runner='["self-hosted","macOS","ARM64","dex-release"]'
+            case "${RESUME_MAC:-}" in
+              true|false) ;;
+              *)
+                echo "Unexpected resume_mac input: ${RESUME_MAC:-}" >&2
+                exit 1
+                ;;
+            esac
+            case "${SELF_HOSTED_MAC:-}" in
+              true) runner='["self-hosted","macOS","ARM64","dex-release"]' ;;
+              false) runner='["macos-26"]' ;;
+              *)
+                echo "Unexpected self_hosted_mac input: ${SELF_HOSTED_MAC:-}" >&2
+                exit 1
+                ;;
+            esac
+          elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag ]]; then
+            if [[ ! $GITHUB_REF =~ ^refs/tags/v[^/]+$ || $GITHUB_REF != "refs/tags/$GITHUB_REF_NAME" ]]; then
+              echo 'Expected a v* tag push.' >&2
+              exit 1
             fi
-          elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag && $GITHUB_REPOSITORY == vaayne/dex ]]; then
-            # A tag name alone does not establish trust in its commit.
-            if git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
-               git merge-base --is-ancestor HEAD "refs/remotes/origin/release/$GITHUB_REF_NAME" 2>/dev/null; then
-              runner='["self-hosted","macOS","ARM64","dex-release"]'
+            if [[ -n "${EXPECTED_SHA:-}" || "${RESUME_MAC:-false}" == true ]]; then
+              echo 'Tag pushes do not accept expected_sha or resume_mac.' >&2
+              exit 1
             fi
+            # A tag name alone does not establish trust in its commit; refuse untrusted commits instead of falling back.
+            if ! (git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
+                  git merge-base --is-ancestor HEAD "refs/remotes/origin/release/$GITHUB_REF_NAME" 2>/dev/null); then
+              echo "Refusing tag push $GITHUB_REF_NAME: commit is not on origin/main or origin/release/$GITHUB_REF_NAME." >&2
+              exit 1
+            fi
+            runner='["self-hosted","macOS","ARM64","dex-release"]'
+          else
+            echo "Unsupported release event: $GITHUB_EVENT_NAME ($GITHUB_REF)." >&2
+            exit 1
           fi
           echo "mac_runner=$runner" >> "$GITHUB_OUTPUT"
 
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
-            tag="$INPUT_TAG"
-          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             tag="$GITHUB_REF_NAME"
           else
             ver="$(tr -d '[:space:]' < VERSION)"
@@ -149,8 +176,8 @@ jobs:
   mac-app:
     name: Package Mac app
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
-    runs-on: macos-26
+    if: github.repository == 'vaayne/dex' && needs.prepare.outputs.should_release == 'true'
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     environment: apple-macos
     timeout-minutes: 90
     permissions:
@@ -159,7 +186,8 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - id: checkout
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # .mise/scripts/release-notes reads origin/main for a stable release.
@@ -203,8 +231,17 @@ jobs:
           grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
           xcrun stapler validate "$archive"
           mount=$(mktemp -d)
+          cleanup_mount() {
+            local status=$?
+            trap - EXIT INT TERM
+            hdiutil detach "$mount" 2>/dev/null || hdiutil detach -force "$mount" 2>/dev/null || true
+            rmdir "$mount" 2>/dev/null || true
+            exit "$status"
+          }
+          trap cleanup_mount EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
-          trap 'hdiutil detach "$mount"' EXIT
           app="$mount/Dex.app"
           codesign --verify --deep --strict "$app"
           spctl --assess --type execute --verbose "$app"
@@ -223,24 +260,35 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
+      - name: Clean up signing state and workspace
+        if: always() && steps.checkout.outcome == 'success'
+        run: |
+          status=0
+          bash .mise/scripts/apple-distribution cleanup || status=$?
+          rm -rf .local/release .local/apple-v1 apps/web/dist internal/dexoar/dist harness/ai/catalog/build.json.gz
+          git checkout -- apps/native/locales/catalog_gen.go 2>/dev/null || true
+          exit "$status"
 
   sign-darwin:
     name: Sign and notarize Mac server archives
     needs: [prepare, server]
-    runs-on: macos-26
+    if: github.repository == 'vaayne/dex' && needs.prepare.outputs.should_release == 'true'
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     environment: apple-macos
     timeout-minutes: 60
     permissions:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7.0.1
+      - id: checkout
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Verify the input archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          rm -rf dist
           gh run download "$GITHUB_RUN_ID" --name server --dir dist
           cd dist
           shasum -a 256 -c checksums.txt
@@ -260,10 +308,18 @@ jobs:
             dist/checksums.txt
           if-no-files-found: error
           compression-level: 0
+      - name: Clean up signing state and workspace
+        if: always() && steps.checkout.outcome == 'success'
+        run: |
+          status=0
+          bash .mise/scripts/apple-distribution cleanup || status=$?
+          rm -rf dist
+          exit "$status"
 
   smoke-darwin:
     name: Smoke darwin_arm64
     needs: [prepare, sign-darwin]
+    if: github.repository == 'vaayne/dex' && needs.prepare.outputs.should_release == 'true'
     runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     timeout-minutes: 10
     permissions:
@@ -279,7 +335,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir "$RUNNER_TEMP/smoke"
+          rm -rf "$RUNNER_TEMP/smoke"
+          mkdir -p "$RUNNER_TEMP/smoke"
           cd "$RUNNER_TEMP/smoke"
           artifact=server
           if [[ $TARGET == darwin_* ]]; then artifact=signed-server; fi
@@ -295,10 +352,23 @@ jobs:
         working-directory: ${{ runner.temp }}/smoke
         run: |
           test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
-          data="$(mktemp -d)"
+          data="$(mktemp -d "$RUNNER_TEMP/smoke/data.XXXXXX")"
+          pid=""
+          cleanup_smoke() {
+            local status=$?
+            trap - EXIT INT TERM
+            if [[ -n "$pid" ]]; then
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            fi
+            rm -rf "$data"
+            exit "$status"
+          }
+          trap cleanup_smoke EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           DEX_ADDR=127.0.0.1:18787 DEX_DATA_DIR="$data" ./dex &
           pid=$!
-          trap 'kill "$pid"' EXIT
           for _ in $(seq 100); do
             health="$(curl -fsS http://127.0.0.1:18787/api/health 2>/dev/null)" && break
             sleep 0.2
@@ -309,6 +379,9 @@ jobs:
           curl -fsS http://127.0.0.1:18787/api/models | jq -e .models
           page="$(curl -fsS http://127.0.0.1:18787/)"
           grep -q '<div id="root">' <<<"$page"
+      - name: Clean up smoke directory
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/smoke"
 
   android-app:
     name: Package Android app
@@ -451,7 +524,10 @@ jobs:
 
   publish-stable:
     name: Publish stable Linux and Android release
-    concurrency: release-latest
+    concurrency:
+      group: release-latest
+      queue: max
+      cancel-in-progress: false
     needs: [prepare, check, smoke-linux, android-app]
     # A reuse skips check. Override implicit success() and require all other gates.
     if: >-
@@ -522,7 +598,10 @@ jobs:
 
   add-mac:
     name: Add verified Mac files
-    concurrency: release-mac-${{ needs.prepare.outputs.tag }}
+    concurrency:
+      group: release-mac-${{ needs.prepare.outputs.tag }}
+      queue: max
+      cancel-in-progress: false
     needs: [
       prepare,
       publish-stable,

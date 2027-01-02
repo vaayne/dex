@@ -27,7 +27,15 @@ version=${version%%-*}
 : "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the disk image and the appcast}"
 out="$PWD/.local/release/$tag"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup_work() {
+  local status=$?
+  trap - EXIT INT TERM
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup_work EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 bash .mise/scripts/release-notes "$tag" > "$work/notes.md"
 
 build=${DEX_MAC_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}
@@ -45,6 +53,6 @@ if uses_update_manifest; then
 fi
 mkdir -p "$out"
 for file in "$dmg" "$dmg.sha256" appcast-macos_arm64.xml; do
-  mv "$work/build/releases/$file" "$out/$file"
+  mv -f "$work/build/releases/$file" "$out/$file"
   printf '%s\n' "$out/$file"
 done

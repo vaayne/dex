@@ -86,6 +86,7 @@ func (r release) complete(tag, sha string, p publication) {
 	r.report(fmt.Sprintf("Verified %s at %s with Linux, Android and macOS assets.", p.URL, sha))
 }
 func (r release) start(now time.Time) {
+	require(r.mac == "true" || r.mac == "false", "Invalid SELF_HOSTED_MAC value %q. Use true or false.", r.mac)
 	require(r.git("rev-parse", "HEAD") == r.source, "Checkout does not match the workflow event SHA.")
 	r.assertSource()
 	current := "v" + r.git("show", r.source+":VERSION")

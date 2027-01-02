@@ -6,6 +6,10 @@ on:
     paths: [VERSION]
   workflow_dispatch:
     inputs:
+      self_hosted_mac:
+        description: "Use the Mac mini for trusted runs. Clear to use GitHub-hosted xcode-27."
+        type: boolean
+        default: true
       testflight:
         description: Upload to TestFlight after signing
         type: boolean
@@ -16,21 +20,57 @@ permissions:
 
 concurrency:
   group: apple-distribution
+  queue: max
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    name: Prepare TestFlight
+    if: github.repository == 'vaayne/dex'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mac_runner: ${{ steps.route.outputs.mac_runner }}
+    steps:
+      - id: route
+        env:
+          SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
+        run: |
+          if [[ $GITHUB_REPOSITORY != vaayne/dex || $GITHUB_REF != refs/heads/main ||
+                ( $GITHUB_EVENT_NAME != push && $GITHUB_EVENT_NAME != workflow_dispatch ) ]]; then
+            echo 'TestFlight distribution only runs on vaayne/dex main from VERSION pushes or workflow_dispatch.' >&2
+            exit 1
+          fi
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
+          elif [[ $SELF_HOSTED_MAC == true ]]; then
+            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
+          elif [[ $SELF_HOSTED_MAC == false ]]; then
+            echo 'mac_runner=["xcode-27"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "Unexpected self_hosted_mac input: $SELF_HOSTED_MAC" >&2
+            exit 1
+          fi
+
   distribute:
-    if: github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    needs: prepare
+    if: github.repository == 'vaayne/dex' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     environment: apple-release
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7.0.1
+      - id: checkout
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5.7.1
         with:
           install: true
           cache: false
+      - name: Select stable Xcode 27+
+        run: |
+          developer_dir=$(mise exec -- bun .mise/scripts/ios-xcode.ts)
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
       - run: mise run install
       - run: mise run check apple
       - run: mise run build catalog
@@ -46,3 +86,11 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TESTFLIGHT: ${{ github.event_name == 'push' || inputs.testflight }}
         run: mise exec -- bash .mise/scripts/apple-distribution ios
+      - name: Clean up signing state and workspace
+        if: always() && steps.checkout.outcome == 'success'
+        run: |
+          status=0
+          bash .mise/scripts/apple-distribution cleanup || status=$?
+          rm -rf .local/apple-v1 .local/release apps/web/dist internal/dexoar/dist harness/ai/catalog/build.json.gz
+          git checkout -- apps/native/locales/catalog_gen.go 2>/dev/null || true
+          exit "$status"
