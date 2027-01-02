@@ -1,8 +1,8 @@
-import { useProjectRoutes } from "../lib/project-navigation";
+import { settingsReturnState, useProjectRoutes } from "../lib/project-navigation";
 import { ProjectNav } from "./project-nav";
 import { QuotaButton } from "./provider-quota";
-import { useRef, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { useContext, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
 import { Cable, Clock, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { useNavigation } from "../lib/navigation-model";
@@ -24,7 +24,7 @@ import { cn } from "../lib/utils";
 import { sidebarCurrent, sidebarRow, sidebarRowLead, sidebarGear } from "../lib/sidebar-styles";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { BotAvatar, usePrefersReducedMotion } from "./bot-avatar";
-import { BotCreateDialog } from "./bot-create-dialog";
+import { ShellContext } from "./page";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { SidebarResizer } from "./sidebar-resizer";
 import { ShortcutBadge } from "./shortcut-badge";
@@ -67,7 +67,7 @@ export function Sidebar({
   resize?: SidebarResize;
 }) {
   const { bots, visibleBots } = useNavigation();
-  const [creating, setCreating] = useState(false);
+  const { openCreateBot } = useContext(ShellContext);
   const [area] = path.split("/").filter(Boolean);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrollFade(scrollRef);
@@ -156,12 +156,18 @@ export function Sidebar({
           </div>
           <nav aria-label="Bots" className="flex shrink-0 flex-col gap-0.5">
             <div className="dex-sidebar-group mt-2 flex items-center justify-between px-2 pt-1 pb-2">
-              <h2 className="text-xs font-medium text-muted-foreground">Bots</h2>
+              <Link
+                to="/bots"
+                onClick={onNavigate}
+                className="rounded-dex-row text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Bots
+              </Link>
               <button
                 type="button"
                 aria-label="New bot"
                 title="New bot"
-                onClick={() => setCreating(true)}
+                onClick={openCreateBot}
                 className="flex size-6 items-center justify-center rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
               >
                 <Plus className="size-3.5" aria-hidden />
@@ -199,11 +205,6 @@ export function Sidebar({
           defaultWidth={sidebarWidth.default}
           {...resize}
         />
-      ) : null}
-      {creating ? (
-        <BotContext.Provider value={openBot ?? "default"}>
-          <BotCreateDialog onClose={() => setCreating(false)} />
-        </BotContext.Provider>
       ) : null}
     </aside>
   );
@@ -333,6 +334,11 @@ function Footer({
   onNavigate?: () => void;
 }) {
   const { errors } = useNavigation();
+
+  const { pathname, href } = useLocation({
+    select: (location) => ({ pathname: location.pathname, href: location.href }),
+  });
+
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
 
   const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, current, "dex-touch-row w-full");
@@ -348,6 +354,7 @@ function Footer({
       <QuotaButton />
       <Link
         to="/settings"
+        state={settingsReturnState(pathname, href)}
         aria-current={area === "settings" ? "page" : undefined}
         onClick={onNavigate}
         onPointerEnter={() => scheduleHoverPrefetch("nav:settings", () => prefetchSettings())}
@@ -363,7 +370,7 @@ function Footer({
         <span className={sidebarRowLead}>
           <Settings size={16} aria-hidden />
         </span>
-        <span className={drawer ? "sr-only" : undefined}>Settings</span>
+        <span className={drawer ? "sr-only" : "truncate"}>Settings</span>
         {showHints ? (
           <ShortcutBadge keys="⌘," className="ml-auto" />
         ) : errors ? (

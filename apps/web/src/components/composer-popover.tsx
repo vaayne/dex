@@ -1,13 +1,14 @@
 import { useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { DESKTOP_MEDIA_QUERY, getLayoutMode } from "../lib/layout";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { BottomSheet } from "./dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
-export const COMPOSER_MOBILE_QUERY = "(width < 40rem)";
+export const COMPOSER_MOBILE_QUERY = `not ${DESKTOP_MEDIA_QUERY}`;
 
 export function isComposerSheetViewport() {
-  return globalThis.matchMedia?.(COMPOSER_MOBILE_QUERY).matches ?? false;
+  return getLayoutMode() === "mobile";
 }
 
 export function findComposerAnchor(element: Element | null | undefined): HTMLElement | null {

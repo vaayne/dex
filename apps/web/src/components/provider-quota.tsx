@@ -12,10 +12,12 @@ import {
   type ReactNode,
 } from "react";
 import { type Query, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useLocation, useRouterState } from "@tanstack/react-router";
 import { Gauge, RefreshCw, X } from "lucide-react";
 import { getSettingsOptions, listRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { Provider } from "../api/generated/types.gen";
+import { getLayoutMode } from "../lib/layout";
+import { settingsReturnState } from "../lib/project-navigation";
 import {
   quotaStatus,
   dueAt,
@@ -29,6 +31,7 @@ import {
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { InsetCard } from "./page";
@@ -322,7 +325,7 @@ export function QuotaScope({ children }: { children: ReactNode }) {
   );
 }
 
-const quotaActionSize = "max-sm:size-11 pointer-coarse:size-11 dex-touch:size-11";
+const quotaActionSize = "max-lg:size-11 pointer-coarse:size-11";
 
 function RefreshQuota({ label, busy, onClick }: { label: string; busy: boolean; onClick?: () => void }) {
   return (
@@ -356,8 +359,16 @@ function QuotaPanel({
   now: number;
 }) {
   useNativeBackOverlay(true, close);
+  const [sheet] = useState(() => getLayoutMode() === "mobile");
+
+  const { pathname, href } = useLocation({
+    select: (location) => ({ pathname: location.pathname, href: location.href }),
+  });
+
   const [anchor, setAnchor] = useState({ left: 8, bottom: 8 });
   useLayoutEffect(() => {
+    if (sheet) return;
+
     function place() {
       const rect = trigger.current?.getBoundingClientRect();
       setAnchor({
@@ -370,13 +381,14 @@ function QuotaPanel({
     window.addEventListener("resize", place);
 
     return () => window.removeEventListener("resize", place);
-  }, [trigger]);
+  }, [sheet, trigger]);
   const busy = items.filter((i) => i.busy).length;
+  const Title = sheet ? DrawerTitle : DialogTitle;
 
   const content = (
     <>
       <div className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border pl-3 pr-2">
-        <DialogTitle className="flex-1 font-display text-xl leading-none">Quota</DialogTitle>
+        <Title className="flex-1 font-display text-xl leading-none">Quota</Title>
         <div role="group" aria-label="Quota display" className="flex rounded-full bg-muted p-0.5">
           {["Used", "Remaining"].map((m) => (
             <Button
@@ -426,7 +438,8 @@ function QuotaPanel({
         </span>
         <Link
           to="/settings/providers"
-          className="inline-flex items-center text-sidebar-accent-foreground hover:underline dex-touch-row dex-touch:min-h-11"
+          state={settingsReturnState(pathname, href)}
+          className="inline-flex items-center text-sidebar-accent-foreground hover:underline dex-touch-row pointer-coarse:min-h-11"
           onClick={close}
         >
           Providers →
@@ -438,6 +451,19 @@ function QuotaPanel({
   const onOpenChange = (open: boolean) => {
     if (!open) close();
   };
+
+  if (sheet) {
+    return (
+      <Drawer open onOpenChange={onOpenChange}>
+        <DrawerContent
+          finalFocus={trigger}
+          className="max-h-[85dvh] pb-(--dex-safe-bottom) [&>[data-drawer-content]]:flex [&>[data-drawer-content]]:flex-col [&>[data-drawer-content]]:overflow-hidden"
+        >
+          {content}
+        </DrawerContent>
+      </Drawer>
+    );
+  }
 
   return (
     <Dialog open onOpenChange={onOpenChange}>

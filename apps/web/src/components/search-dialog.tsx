@@ -1,7 +1,8 @@
+import { getLayoutMode } from "../lib/layout";
 import { editableBotsOptions } from "../lib/bot-scope";
-import { useProjectNavigation } from "../lib/project-navigation";
+import { settingsReturnState, useProjectNavigation } from "../lib/project-navigation";
 import { useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BotAvatar } from "./bot-avatar";
 import { workspaceMatches } from "./search-results";
@@ -28,8 +29,9 @@ function OpenPalette({ onOpenChange, returnFocus, onBoard }: Omit<SearchDialogPr
   const inputRef = useRef<HTMLInputElement>(null);
   const navigated = useRef(false);
   const finalFocus = () => (navigated.current ? false : returnFocus());
-  const [mobile] = useState(() => matchMedia("(width < 40rem)").matches);
+  const [mobile] = useState(() => getLayoutMode() === "mobile");
   const navigate = useNavigate();
+  const location = useLocation({ select: (l) => ({ pathname: l.pathname, href: l.href }) });
   const resource = useProjectNavigation();
   const bots = useQuery(editableBotsOptions()).data?.bots ?? [];
 
@@ -42,6 +44,13 @@ function OpenPalette({ onOpenChange, returnFocus, onBoard }: Omit<SearchDialogPr
     if (href === "/board") return onBoard(closeForNavigation);
 
     closeForNavigation();
+
+    if (href.startsWith("/settings")) {
+      void navigate({ to: href, state: settingsReturnState(location.pathname, location.href) });
+
+      return;
+    }
+
     void navigate({ to: href, ...resource(href) });
   }
 
@@ -98,7 +107,7 @@ function OpenPalette({ onOpenChange, returnFocus, onBoard }: Omit<SearchDialogPr
         showCloseButton={false}
         initialFocus={inputRef}
         finalFocus={finalFocus}
-        className="flex max-h-[80dvh] w-[calc(100%-2rem)] max-w-[800px] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[800px]"
+        className="flex max-h-[80dvh] w-[calc(100%-2rem)] max-w-[800px] flex-col gap-0 overflow-hidden rounded-2xl p-0 lg:max-w-[800px]"
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{instructions}</DialogDescription>

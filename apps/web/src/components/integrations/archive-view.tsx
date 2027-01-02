@@ -71,8 +71,8 @@ export function ArchiveView(props: ViewProps) {
         />
       ) : null}
       {current ? (
-        <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-          <nav aria-label="Sources" className="hidden space-y-1 md:block">
+        <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+          <nav aria-label="Sources" className="hidden space-y-1 lg:block">
             {rows.map((s) => (
               <Button
                 key={s.id}
@@ -101,7 +101,7 @@ export function ArchiveView(props: ViewProps) {
             <Select
               aria-label="Source"
               value={current.id}
-              className="w-full md:hidden"
+              className="w-full lg:hidden"
               onChange={(e) => select(e.target.value)}
             >
               {rows.map((s) => (
@@ -350,7 +350,7 @@ function Reader({
 
   return (
     <div className="min-w-0 space-y-3">
-      <h3 className="hidden text-lg font-semibold break-words md:block">{s.name}</h3>
+      <h3 className="hidden text-lg font-semibold break-words lg:block">{s.name}</h3>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="text-xs text-muted-foreground">
           {s.articleCount ?? 0} articles ·{" "}

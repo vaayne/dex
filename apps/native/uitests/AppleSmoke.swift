@@ -75,9 +75,6 @@ final class AppleSmoke: XCTestCase {
     private var sendButton: XCUIElement { app.webViews.buttons["Send message"].firstMatch }
 
     private func openChat() {
-        let bot = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Dex QA")).firstMatch
-        wait(bot)
-        bot.tap()
         wait(composer)
         XCTAssertFalse(app.webViews.buttons["Open menu"].exists)
     }
@@ -255,17 +252,18 @@ final class AppleSmoke: XCTestCase {
     }
 
     private func openSettings() {
+        let menu = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show sidebar")).firstMatch
+        if menu.waitForExistence(timeout: 3) {
+            menu.tap()
+        }
         let settings = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
         wait(settings)
         settings.tap()
-        let general = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "General")).firstMatch
-        wait(general)
-        general.tap()
+        wait(app.webViews.staticTexts["Bot defaults"].firstMatch)
     }
 
     private func switchWorkspaceFromSettings() {
         XCTAssertFalse(control("Change address").exists, "Chat must not have a connection toolbar.")
-        app.webViews.links["Back to Bots"].firstMatch.tap()
         openSettings()
         let switcher = app.webViews.links["Switch workspace"].firstMatch
         wait(switcher)

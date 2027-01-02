@@ -130,7 +130,7 @@ test("TestUser Project and sidebar rows share 54px alignment, selection pill and
     };
 
     const search = aside.querySelector('button[aria-label="Search workspace"]');
-    const board = aside.querySelector('nav[aria-label="Workspace"] a[href="/board"]');
+    const board = aside.querySelector('nav[aria-label="Workspace"] a[href^="/board"]');
     const project = aside.querySelector('nav[aria-label="Projects"] a[aria-current="page"]');
     const bot = aside.querySelector('nav[aria-label="Bots"] a[href="/b/default"]');
     const settings = aside.querySelector('nav[aria-label="Settings"] a[href="/settings"]');
@@ -146,9 +146,9 @@ test("TestUser Project and sidebar rows share 54px alignment, selection pill and
       ],
       projectRadius: project ? getComputedStyle(project).borderRadius : "",
       projectBg: project ? getComputedStyle(project).backgroundColor : "",
-      accentTokenBg: (() => {
+      sidebarAccentBg: (() => {
         const probe = document.createElement("div");
-        probe.className = "bg-accent";
+        probe.className = "bg-sidebar-accent";
         document.body.append(probe);
         const bg = getComputedStyle(probe).backgroundColor;
         probe.remove();
@@ -174,10 +174,10 @@ test("TestUser Project and sidebar rows share 54px alignment, selection pill and
       browser.evaluate(() => {
         const project = document.querySelector('nav[aria-label="Projects"] a[aria-current="page"]');
 
-        return project ? getComputedStyle(project).backgroundColor : "";
+        return project?.parentElement ? getComputedStyle(project.parentElement).backgroundColor : "";
       }),
     )
-    .toBe(aligned.accentTokenBg);
+    .toBe(aligned.sidebarAccentBg);
 
   const dexBotLink = browser.locator('#desktop-sidebar nav[aria-label="Bots"] a[href="/b/default"]');
   await dexBotLink.click();
@@ -290,14 +290,18 @@ test("TestUser at 180px keeps long CJK/English names, status, draft and gear wit
       };
     });
 
-    const projectChecks = [...aside.querySelectorAll('nav[aria-label="Projects"] a')].map((row) => {
-      const svg = row.querySelector("svg");
+    const projectChecks = [
+      ...aside.querySelectorAll('nav[aria-label="Projects"] a[href^="/b/coordinator/s/"]'),
+    ].map((row) => {
+      const defaultSvg = row.querySelector('svg[data-project-icon="default"]');
       const span = row.querySelector("span.truncate");
 
       return {
+        name: span?.textContent ?? "",
         fits: row.getBoundingClientRect().right <= aside.getBoundingClientRect().right + 1,
         truncated: Boolean(span && span.scrollWidth >= span.clientWidth),
-        monochrome: svg ? getComputedStyle(svg).color === getComputedStyle(row).color : false,
+        hasDefaultFolder: Boolean(defaultSvg),
+        monochrome: defaultSvg ? getComputedStyle(defaultSvg).color === getComputedStyle(row).color : true,
       };
     });
 
@@ -328,6 +332,9 @@ test("TestUser at 180px keeps long CJK/English names, status, draft and gear wit
   }
 
   for (const check of layout.projectChecks) expect(check.fits && check.monochrome).toBe(true);
+  expect(
+    layout.projectChecks.find((check) => check.name === "跨平台设计系统与长名称重构")?.hasDefaultFolder,
+  ).toBe(true);
   expect(layout.draftGearVisible).toBe(true);
 
   // Keyboard Tab from the Bot row moves to its settings gear with a visible focus ring.

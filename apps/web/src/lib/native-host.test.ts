@@ -7,11 +7,7 @@ import {
   decodeNativeShare,
   isNativeThinShell,
   listenToThinShell,
-  requestNativeSidebarToggle,
-  supportsNativeNav,
-  supportsPhoneChats,
   useNativeKeyboardHeight,
-  useNativeNav,
   isLocalNativeWorkspace,
   isSameDeviceDesktop,
   nativeDeviceHostname,
@@ -44,92 +40,88 @@ function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexShell/2"
 }
 
 test.each([
-  ["", 390, 900, "web", "drawer"],
-  ["", 640, 420, "web", "split"],
-  ["", 1440, 900, "web", "split"],
-  ["iOS", 390, 900, "iphone", "tabs"],
-  ["iOS", 820, 420, "ipad", "split"],
-  ["Android", 390, 900, "androidPhone", "tabs"],
-  ["Android", 820, 420, "androidTablet", "split"],
-  ["macOS", 820, 420, "mac", "split"],
-  ["macOS", 1440, 900, "mac", "split"],
-] as const)(
-  "reads the initial capabilities for %s at %ix%i",
-  (platform, width, height, shell, navigation) => {
-    androidHost(platform ? `DexWorkspace/1 DexShell/2 DexPlatform/${platform}` : "Mozilla/5.0");
-    vi.stubGlobal("innerWidth", width);
-    vi.stubGlobal("innerHeight", height);
-    vi.stubGlobal("location", new URL("dex-local://workspace/"));
-    expect(hostCapabilities()).toMatchObject({
-      shell,
-      navigation,
-      touch: platform === "iOS" || platform === "Android",
-      revealArtifact: platform === "macOS",
-      sameDeviceDesktop: platform === "macOS",
-      directDesktopExternal: platform === "Android",
-      htmlPreview: false,
-      artifactViewer: false,
+  ["", 390, 900],
+  ["", 640, 420],
+  ["", 1440, 900],
+  ["iOS", 390, 900],
+  ["iOS", 820, 420],
+  ["Android", 390, 900],
+  ["Android", 820, 420],
+  ["macOS", 820, 420],
+  ["macOS", 1440, 900],
+] as const)("reads the initial capabilities for %s at %ix%i", (platform, width, height) => {
+  androidHost(platform ? `DexWorkspace/1 DexShell/2 DexPlatform/${platform}` : "Mozilla/5.0");
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", height);
+  vi.stubGlobal("location", new URL("dex-local://workspace/"));
+  expect(hostCapabilities()).toMatchObject({
+    touch: platform === "iOS" || platform === "Android",
+    revealArtifact: platform === "macOS",
+    sameDeviceDesktop: platform === "macOS",
+    directDesktopExternal: platform === "Android",
+    htmlPreview: false,
+    artifactViewer: false,
+  });
+});
+
+test.each([true, false])(
+  "the geometry event replaces UA features until the next handshake (touch=%s)",
+  (touch) => {
+    const { page } = androidHost("DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1");
+    const styles = new Map<string, string>();
+    const dataset: Record<string, string> = {};
+    vi.stubGlobal("document", {
+      documentElement: {
+        dataset,
+        style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
+      },
     });
+    const stop = listenToThinShell(() => {});
+
+    const detail = {
+      ...fixture.hostToWeb["dex-native-geometry"],
+      touch,
+      htmlPreview: false,
+      directDesktopExternal: touch,
+    };
+
+    const emit = (
+      value: Omit<Partial<typeof detail>, "revealArtifact"> & {
+        shell?: string;
+        navigation?: string;
+        revealArtifact?: boolean | string;
+      },
+    ) => page.dispatchEvent(new CustomEvent("dex-native-geometry", { detail: value }));
+
+    try {
+      emit({ top: 10, right: 0, bottom: 0, left: 0, keyboard: 0 });
+      expect(styles.get("--dex-native-safe-area-top")).toBe("10px");
+      page.dispatchEvent(new Event("dex-host-ready"));
+      expect(styles.size).toBe(0);
+      expect(hostCapabilities().htmlPreview).toBe(true);
+      // Tolerates extra legacy keys (e.g., shell/navigation) from older native hosts.
+      emit({ ...detail, shell: "iphone", navigation: "tabs" });
+      expect(hostCapabilities()).toMatchObject({ touch, htmlPreview: false, artifactViewer: true });
+      emit({ ...detail, keyboard: 280, dynamicType: 1.5, artifactViewer: false });
+      page.dispatchEvent(
+        new CustomEvent("dex-native-geometry", { detail: { ...detail, revealArtifact: "false" } }),
+      );
+      expect(hostCapabilities()).toMatchObject({
+        keyboardHeight: 280,
+        dynamicType: 1.5,
+        artifactViewer: false,
+      });
+      page.dispatchEvent(new Event("dex-host-ready"));
+      expect(hostCapabilities().htmlPreview).toBe(true);
+      emit(detail);
+    } finally {
+      stop();
+    }
+
+    expect(hostCapabilities().htmlPreview).toBe(true);
+    expect(styles.size).toBe(0);
   },
 );
-
-test.each([
-  ["iphone", "tabs"],
-  ["ipad", "split"],
-  ["androidPhone", "tabs"],
-  ["androidTablet", "split"],
-  ["mac", "rail"],
-] as const)("the %s event replaces UA features until the next handshake", (shell, navigation) => {
-  const { page } = androidHost("DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1");
-  const styles = new Map<string, string>();
-  const dataset: Record<string, string> = {};
-  vi.stubGlobal("document", {
-    documentElement: {
-      dataset,
-      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
-    },
-  });
-  const stop = listenToThinShell(() => {});
-
-  const detail = {
-    ...fixture.hostToWeb["dex-native-geometry"],
-    shell,
-    navigation,
-    touch: shell !== "mac",
-    htmlPreview: false,
-    directDesktopExternal: shell.startsWith("android"),
-  };
-
-  const emit = (value: Partial<typeof detail>) =>
-    page.dispatchEvent(new CustomEvent("dex-native-geometry", { detail: value }));
-
-  try {
-    emit({ top: 10, right: 0, bottom: 0, left: 0, keyboard: 0 });
-    expect(styles.get("--dex-native-safe-area-top")).toBe("10px");
-    page.dispatchEvent(new Event("dex-host-ready"));
-    expect(styles.size).toBe(0);
-    expect(hostCapabilities().htmlPreview).toBe(true);
-    emit(detail);
-    expect(hostCapabilities()).toMatchObject({ shell, navigation, htmlPreview: false, artifactViewer: true });
-    emit({ ...detail, keyboard: 280, dynamicType: 1.5, artifactViewer: false });
-    page.dispatchEvent(
-      new CustomEvent("dex-native-geometry", { detail: { ...detail, revealArtifact: "false" } }),
-    );
-    expect(hostCapabilities()).toMatchObject({
-      keyboardHeight: 280,
-      dynamicType: 1.5,
-      artifactViewer: false,
-    });
-    page.dispatchEvent(new Event("dex-host-ready"));
-    expect(hostCapabilities().htmlPreview).toBe(true);
-    emit(detail);
-  } finally {
-    stop();
-  }
-
-  expect(hostCapabilities().htmlPreview).toBe(true);
-  expect(styles.size).toBe(0);
-});
 
 test.each([
   ["DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1", true, false],
@@ -518,27 +510,12 @@ test("the thin shell reads keyboard and optional title bar measurements until th
   expect(dataset.macosTitlebar).toBeUndefined();
 });
 
-test("only native mobile hosts can negotiate phone Chats", () => {
-  const tokens = "DexWorkspace/1 DexShell/2 DexNativeNav/1 DexPhoneChats/1";
-
-  expect(supportsPhoneChats(`${tokens} DexPlatform/macOS`)).toBe(false);
-  expect(supportsPhoneChats(tokens)).toBe(false);
-  expect(supportsPhoneChats(`${tokens} DexPlatform/iOS`)).toBe(true);
-  expect(supportsPhoneChats(`${tokens} DexPlatform/Android`)).toBe(true);
-  expect(supportsPhoneChats("DexWorkspace/1 DexShell/2 DexPlatform/iOS DexNativeNav/1")).toBe(false);
-});
-
-test("supportsNativeNav requires both DexShell/2 and DexNativeNav/1 and reports ready flag", async () => {
-  const { createElement } = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  expect(supportsNativeNav("DexWorkspace/1 DexPlatform/macOS DexShell/2 DexNativeNav/1")).toBe(true);
-  expect(supportsNativeNav("DexWorkspace/1 DexPlatform/Android DexShell/2 DexNativeNav/1")).toBe(true);
-  expect(supportsNativeNav("DexWorkspace/1 DexPlatform/macOS DexShell/2")).toBe(false);
-  expect(supportsNativeNav("Mozilla/5.0 DexNativeNav/1")).toBe(false);
-
+test("listenToThinShell sends unified ready handshake without native navigation negotiation", () => {
   const page = new EventTarget();
   const posted: string[] = [];
-  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2 DexNativeNav/1" });
+  vi.stubGlobal("navigator", {
+    userAgent: "DexWorkspace/1 DexPlatform/iOS DexShell/2 DexNativeNav/1 DexPhoneChats/1",
+  });
   vi.stubGlobal("window", {
     addEventListener: page.addEventListener.bind(page),
     removeEventListener: page.removeEventListener.bind(page),
@@ -552,45 +529,10 @@ test("supportsNativeNav requires both DexShell/2 and DexNativeNav/1 and reports 
     },
   });
 
-  const readNav = () =>
-    renderToStaticMarkup(
-      createElement(function Nav() {
-        const nav = useNativeNav();
-
-        return createElement("span", null, `${nav.active}:${nav.sidebarOpen}`);
-      }),
-    );
-
   const stop = listenToThinShell(() => {});
 
   try {
-    expect(posted).toContain(JSON.stringify({ op: "ready", embedded: false, nativeNav: true }));
-    expect(readNav()).toBe("<span>true:true</span>");
-    page.dispatchEvent(
-      new CustomEvent("dex-native-geometry", {
-        detail: {
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          keyboard: 0,
-          shell: "mac",
-          navigation: "split",
-          touch: false,
-          dynamicType: 1,
-          revealArtifact: false,
-          sameDeviceDesktop: false,
-          directDesktopExternal: false,
-          htmlPreview: false,
-          artifactViewer: false,
-          nativeNav: true,
-          sidebarOpen: false,
-        },
-      }),
-    );
-    expect(readNav()).toBe("<span>true:false</span>");
-    requestNativeSidebarToggle();
-    expect(posted).toContain(JSON.stringify({ op: "toggleSidebar" }));
+    expect(posted).toEqual([JSON.stringify({ op: "ready", embedded: false })]);
   } finally {
     stop();
   }

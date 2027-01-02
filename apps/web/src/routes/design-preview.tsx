@@ -120,7 +120,10 @@ export function DesignPreviewPage() {
       title="Design system preview"
       description="Development only. Fixed specimens composed from the shipped primitives and generated tokens; switch appearance and density to review both hosts."
     >
-      <div className={cn(appearance === "Dark" && "dark", density === "Touch" && "dex-mobile")}>
+      <div
+        className={cn(appearance === "Dark" && "dark")}
+        data-density-preview={density === "Touch" ? "touch" : undefined}
+      >
         <div className="space-y-6 rounded-dex-group bg-sidebar p-4 text-foreground sm:p-6">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <ToggleGroup

@@ -122,7 +122,8 @@ test("tablet Board drawer finds history beyond Recent, returns to Main, and phon
 
   const entry = screen.getByRole("button", { name: /^Board(?: |$)/ });
   await entry.click();
-  await expect(drawer.getByRole("combobox")).toHaveCount(0);
+  await expect(drawer.getByRole("combobox")).toHaveCount(1);
+  await expect(drawer.getByRole("combobox")).toHaveValue("");
   await expect(drawer.getByRole("link", new RegExp(historyTitle))).toHaveCount(0);
   await drawer.getByRole("link", /Recent chat 5/).click();
   await expect(browser).toHaveURL(paths[5]!);

@@ -5,8 +5,10 @@ Reuse shared primitives and semantic tokens. Keep only public files in `public/a
 
 ## Cross-platform UI
 
-Check Web desktop and mobile plus native desktop, tablet and mobile.
-Explain platform exceptions in the PR. Web uses Pointer and Touch.
-Keep OS-specific behavior in native clients. Use only `DexShell/2` for
-native workspaces. Follow the [client contract](../../docs/dev/web.md)
-for navigation, state and host messages.
+All platforms (Web, PWA, macOS, iOS/iPadOS, and Android) share one UI
+implementation with exactly two layout modes switched at `64rem` (`1024px`):
+`desktop` and `mobile` (`src/lib/layout.ts`). Never duplicate business UI per
+platform, device, or host. Touch ergonomics follow `@media (pointer: coarse)`.
+Keep OS-specific behavior in thin native adapters using `DexShell/2`. Follow the
+[client contract](../../docs/dev/web.md) for navigation, state, Back, and host
+messages.

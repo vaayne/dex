@@ -10,11 +10,11 @@ import { refreshBoardAttention, refreshSessions } from "./queries";
  * visible. This follows the Board, not the end of the stream, so a result that settles after the
  * stream reports the end does not stay unread while the Owner watches.
  */
-export function useMarkSeen(botId: string, sessionId: number, enabled = true, phoneMain = false) {
-  const attention = useQuery({ ...boardAttentionOptions(phoneMain), enabled });
+export function useMarkSeen(botId: string, sessionId: number, enabled = true, mainPreview = false) {
+  const attention = useQuery({ ...boardAttentionOptions(mainPreview), enabled });
   const { mutate } = useMutation(markSessionSeenMutation());
 
-  const unread = phoneMain
+  const unread = mainPreview
     ? attention.data?.mainPreviews?.find((p) => p.botId === botId && p.unread)?.at
     : (attention.data?.sessions ?? []).some(
         (session) =>

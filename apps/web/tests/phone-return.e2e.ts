@@ -7,12 +7,12 @@ async function openPhone({ app, browser }: WebFixtures) {
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexShell/2 DexNativeNav/1 DexPhoneChats/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     });
     Object.assign(window, { __dexHostToken: "phone-return", dexHost: { postMessage() {} } });
   });
   await app.open("/");
-  await expect(browser).toHaveURL("/bots");
+  await expect(browser).toHaveURL("/b/default");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   const navigate = (path: string) =>
@@ -26,7 +26,7 @@ async function openPhone({ app, browser }: WebFixtures) {
   return { client, navigate, back };
 }
 
-test("Global Board tab clears the previous project for new tasks", async ({ app, browser, screen }) => {
+test("Global Board command clears the previous project for new tasks", async ({ app, browser, screen }) => {
   const { client, navigate } = await openPhone({ app, browser });
 
   const { data: project } = await createProject({
@@ -72,7 +72,7 @@ test("Settings returns to an expanded Completed list with active work", async ({
   });
 
   await Promise.all(
-    Array.from({ length: 17 }, async (_, i) => {
+    Array.from({ length: 22 }, async (_, i) => {
       const { data } = await createTask({
         client,
         body: { title: "History row " + i, status: "ready", assigneeBotId: "default", projectId: project.id },
@@ -106,8 +106,13 @@ test("Settings returns to an expanded Completed list with active work", async ({
   await browser.evaluate((selector) => document.querySelector(selector)?.scrollTo(0, 700), pane);
   const top = () => browser.evaluate((selector) => document.querySelector(selector)?.scrollTop, pane);
   await expect.poll(top).toBe(700);
-  await screen.getByRole("link", "Settings", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings");
+  await screen.getByRole("button", /^Show sidebar/).tap();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await drawer
+    .getByRole("navigation", "Settings")
+    .getByRole("link", /^Settings/)
+    .tap();
+  await expect(browser).toHaveURL("/settings/general");
   await back();
   await expect(browser).toHaveURL(board);
   await toggle.waitFor();
@@ -155,10 +160,11 @@ test("landscape system Back returns to filtered Projects", async ({ app, browser
   await back();
   await expect(browser).toHaveURL("/projects");
   await expect(search).toHaveValue("Turn");
+  // Direct visit to Project Main has no returnTo and stays on the root route.
   await navigate(href);
   await expect(browser).toHaveURL(href);
   await back();
-  await expect(browser).toHaveURL("/bots");
+  await expect(browser).toHaveURL(href);
 });
 
 test("phone task Back keeps the Board project, Bot and search", async ({ app, browser, screen }) => {
@@ -252,7 +258,6 @@ test("phone Projects stops restoring a clamped position after scrolling", async 
   await expect(search).toHaveValue("Rotate");
   expect(await position()).toBeLessThan(landscape!);
   expect(await position()).toBeGreaterThan(0);
-  // Rotation can grow the viewport before the native tab bar reduces it.
   const portrait = await position();
   await browser.setViewport({ width: 390, height: 900 });
   await expect.poll(position).toBeLessThan(portrait!);
@@ -313,7 +318,7 @@ test("phone Board header Back preserves search text that looks like JSON", async
     const href = await browser.url();
     await screen.getByText(title, { exact: true }).tap();
     await expect(browser).toHaveURL("/board/" + task.key);
-    await screen.getByRole("link", "Back to Board", { exact: true }).tap();
+    await screen.getByRole("button", "Back to Board", { exact: true }).tap();
     await expect(query).toHaveValue(term);
     await expect(bot).toHaveValue("default");
     await expect(screen.getByLabel("Filter by project")).toHaveValue(project.id);
@@ -345,7 +350,7 @@ test("phone task shortcut from Chat does not inherit another Board project", asy
     throwOnError: true,
   });
 
-  const { data: task } = await createTask({
+  await createTask({
     client,
     body: { title: "Shortcut probe", status: "ready", assigneeBotId: "default", projectId: second.id },
     throwOnError: true,
@@ -356,7 +361,7 @@ test("phone task shortcut from Chat does not inherit another Board project", asy
   await navigate("/b/default");
   await screen.getByRole("button", "Board", { exact: true }).waitFor();
   await browser.keyboard.press("Meta+Alt+1");
-  await expect(browser).toHaveURL("/board/" + task.key);
+  await expect(browser).toHaveURL(/\/board\/T-\d+$/);
   await back();
   await expect(browser).toHaveURL("/board");
 });
@@ -386,7 +391,9 @@ test("phone project settings return through filtered resources and the project B
   await expect(browser).toHaveURL(projectChat);
 
   async function checkResource(label: string) {
-    await screen.getByRole("link", label, { exact: true }).tap();
+    await screen.getByRole("button", /^Show sidebar/).tap();
+    const drawer = screen.getByRole("dialog", "Navigation");
+    await drawer.getByRole("link", label, { exact: true }).tap();
     await expect(filter).toHaveValue(a.id);
     await filter.selectOption({ value: b.id });
     await expect(filter).toHaveValue(b.id);

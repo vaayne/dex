@@ -1,6 +1,6 @@
 import { projectBot } from "../lib/bot-scope";
 import { ProjectSelect } from "../components/project-nav";
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { linkOptions, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -26,6 +26,7 @@ import {
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { artifactPreviewKind } from "../lib/artifact-preview";
+import { useLayoutMode } from "../lib/layout";
 import { useHostFeatures, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
 import { putSessionDraft } from "../lib/session-draft";
 import { useListKeyboard } from "../lib/use-list-keyboard";
@@ -82,15 +83,6 @@ function sizeLabel(bytes: number) {
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
-const wide = () => matchMedia("(min-width: 40rem)");
-
-function subscribeWidth(change: () => void) {
-  const media = wide();
-  media.addEventListener("change", change);
-
-  return () => media.removeEventListener("change", change);
-}
-
 function sourceChat(botId: string, session: number) {
   return session > 0
     ? linkOptions({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session) } })
@@ -103,7 +95,7 @@ function SourceLink({ bot, session, className }: { bot: string; session: number;
       {...sourceChat(bot, session)}
       className={cn(
         buttonVariants({ size: "icon-sm", variant: "ghost" }),
-        "size-11 shrink-0 sm:size-8",
+        "size-11 shrink-0 lg:size-8",
         className,
       )}
       aria-label="Go to source chat"
@@ -146,11 +138,7 @@ export function ArtifactsPage({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const desktop = useSyncExternalStore(
-    subscribeWidth,
-    () => wide().matches,
-    () => true,
-  );
+  const desktop = useLayoutMode() === "desktop";
 
   const [listOpen, setListOpen] = useState(true);
   const [previewDismissed, setPreviewDismissed] = useState(false);
@@ -199,8 +187,6 @@ export function ArtifactsPage({
     if (botFilter) onBotFilterChange(undefined);
   }
 
-  // Browser Back already restores the previous URL. Replacing it here would overwrite the source Chat.
-  useNativeBackOverlay(mobileDetailOpen && isNativeWorkspace(), () => onSelectArtifact(undefined));
   useNativeBackOverlay(versionsOpen, () => setVersionsOpen(false));
 
   const history = useQuery({
@@ -319,7 +305,7 @@ export function ArtifactsPage({
   );
 
   const leading = active ? (
-    <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1.5">
+    <div className="flex min-w-0 flex-1 items-center gap-0.5 lg:gap-1.5">
       {listControl}
       <h1 id="page-title" title={active.name} className="min-w-0 truncate text-sm font-semibold">
         {active.name}
@@ -332,7 +318,7 @@ export function ArtifactsPage({
                 size="xs"
                 variant="secondary"
                 aria-label={`Version ${current.version} of ${versions.length}`}
-                className="h-11 min-w-11 shrink-0 gap-0.5 px-1.5 font-mono text-xs tabular-nums sm:h-7 sm:min-w-0"
+                className="h-11 min-w-11 shrink-0 gap-0.5 px-1.5 font-mono text-xs tabular-nums lg:h-7 lg:min-w-0"
               />
             }
           >
@@ -354,7 +340,7 @@ export function ArtifactsPage({
                     type="button"
                     aria-pressed={current.version === entry.version}
                     aria-label={`Version ${entry.version}`}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left sm:min-h-8"
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left lg:min-h-8"
                     onClick={() => {
                       onSelectVersion(entry.version);
                       setVersionsOpen(false);
@@ -458,7 +444,7 @@ export function ArtifactsPage({
         <aside
           aria-label="Artifacts"
           className={cn(
-            "min-h-0 min-w-0 flex-1 flex-col bg-sidebar/30 sm:w-64 sm:flex-none sm:border-r sm:border-border lg:w-72",
+            "min-h-0 min-w-0 flex-1 flex-col bg-sidebar/30 lg:w-72 lg:flex-none lg:border-r lg:border-border",
             (desktop ? listOpen : !mobileDetailOpen) ? "flex" : "hidden",
           )}
         >
@@ -469,7 +455,7 @@ export function ArtifactsPage({
               type="search"
               aria-label="Search artifacts"
               placeholder="Search artifacts…"
-              className="h-11 sm:h-8"
+              className="h-11 lg:h-8"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -477,7 +463,7 @@ export function ArtifactsPage({
               {bots.length > 1 || botFilter ? (
                 <Select
                   aria-label="Filter by bot"
-                  className="h-11 min-w-0 flex-1 truncate text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+                  className="h-11 min-w-0 flex-1 truncate text-xs focus-visible:ring-2 focus-visible:ring-ring lg:h-8"
                   value={botFilter ?? ""}
                   onChange={(event) => onBotFilterChange(event.currentTarget.value || undefined)}
                 >
@@ -491,7 +477,7 @@ export function ArtifactsPage({
               ) : null}
               <Select
                 aria-label="Filter by type"
-                className="h-11 min-w-0 flex-1 text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+                className="h-11 min-w-0 flex-1 text-xs focus-visible:ring-2 focus-visible:ring-ring lg:h-8"
                 value={typeFilter}
                 onChange={(event) => {
                   const type = typeFilters.find((entry) => entry === event.currentTarget.value);
@@ -546,7 +532,7 @@ export function ArtifactsPage({
                       v{item.version} · {sessionTime(Date.parse(item.modifiedAt))} · {botName(item.botId)}
                     </div>
                   </div>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground sm:hidden" aria-hidden />
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground lg:hidden" aria-hidden />
                 </button>
               ))
             ) : (

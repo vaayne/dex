@@ -284,7 +284,7 @@ export function McpWorkbench({
   const selectedServer = selectedName ? configured.find((item) => item.name === selectedName) : undefined;
 
   return (
-    <div ref={list} className="space-y-5 pb-20 dex-touch:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div ref={list} className="space-y-5 pb-20 pointer-coarse:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         {renderServices ? "Tools" : "MCP"}
       </h2>
@@ -571,7 +571,7 @@ function McpServerRow({
 
   return (
     <li className="group relative flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/30 [overflow-wrap:anywhere]">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
         <button
           type="button"
           data-list-row
@@ -601,12 +601,12 @@ function McpServerRow({
             ) : null}
           </span>
           <ChevronRight
-            className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:hidden"
+            className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground lg:hidden"
             aria-hidden
           />
         </button>
 
-        <div className="flex flex-wrap items-center gap-2 pl-10 sm:shrink-0 sm:pl-0">
+        <div className="flex flex-wrap items-center gap-2 pl-10 lg:shrink-0 lg:pl-0">
           {botId && shared ? (
             <Link
               to="/integrations"
@@ -632,7 +632,7 @@ function McpServerRow({
             <StatusBadge status="done" label="Authorized" tone="positive" size="sm" />
           ) : null}
           <ChevronRight
-            className="hidden size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground sm:block"
+            className="hidden size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground lg:block"
             aria-hidden
           />
         </div>

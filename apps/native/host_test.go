@@ -17,18 +17,18 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 		t.Skip("This test supplies system events to the headless host.")
 	}
 	for _, tc := range []struct {
-		platform          core.OS
-		idiom             core.Idiom
-		shell, navigation string
-		width             core.Points
+		name     string
+		platform core.OS
+		idiom    core.Idiom
+		width    core.Points
 	}{
-		{core.OSMacOS, core.IdiomDesktop, "mac", "split", 800},
-		{core.OSIOS, core.IdiomPhone, "iphone", "tabs", 390},
-		{core.OSIOS, core.IdiomTablet, "ipad", "split", 800},
-		{core.OSAndroid, core.IdiomPhone, "androidPhone", "tabs", 390},
-		{core.OSAndroid, core.IdiomTablet, "androidTablet", "split", 800},
+		{"mac", core.OSMacOS, core.IdiomDesktop, 800},
+		{"iphone", core.OSIOS, core.IdiomPhone, 390},
+		{"ipad", core.OSIOS, core.IdiomTablet, 800},
+		{"androidPhone", core.OSAndroid, core.IdiomPhone, 390},
+		{"androidTablet", core.OSAndroid, core.IdiomTablet, 800},
 	} {
-		t.Run(tc.shell, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DEX_DATA_DIR", t.TempDir())
 			env := core.Environment{OS: tc.platform, Idiom: tc.idiom, SafeArea: core.Edges{Top: 47, Bottom: 34, Left: 11.5}}
 			env.OSVersion.Major = 19
@@ -72,7 +72,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				t.Fatal("expected OAuth support after embedded ready")
 			}
 			mac := tc.platform == core.OSMacOS
-			geometry := hostCapabilitiesPayload{Shell: tc.shell, Navigation: tc.navigation, Touch: !mac, DynamicType: 1,
+			geometry := hostCapabilitiesPayload{Touch: !mac, DynamicType: 1,
 				Top: 47, Bottom: 34, Left: 11.5, RevealArtifact: mac, SameDeviceDesktop: mac, DirectDesktopExternal: tc.platform == core.OSAndroid, ArtifactViewer: true}
 			snapshot := func() string {
 				detail, err := json.Marshal(geometry)

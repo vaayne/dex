@@ -25,8 +25,8 @@ import {
   selectDesktopAddress,
   type DesktopAddressChoice,
 } from "../lib/runner-desktop";
+import { useLayoutMode } from "../lib/layout";
 import {
-  isNarrowNativeDesktop,
   isNativeWorkspace,
   useHostFeatures,
   isSameDeviceDesktop,
@@ -139,10 +139,19 @@ export function RunnerDesktop({
   const { sameDeviceDesktop, directDesktopExternal } = useHostFeatures();
   const same = sameDeviceDesktop && runnerId === "local";
 
-  // Narrow mobile screens (short side < 700) open the Viewer full-screen with
-  // a chat peek; larger tablets and desktop windows (including 800x600 macOS)
-  // always join the split second column.
-  const narrow = isNarrowNativeDesktop();
+  // Mobile layout (< 64rem) opens the Viewer full-screen with a chat peek;
+  // desktop layout (>= 64rem) docks the Viewer in the split second column.
+  const narrow = useLayoutMode() === "mobile";
+  const [prevNarrow, setPrevNarrow] = useState(narrow);
+
+  if (prevNarrow !== narrow) {
+    setPrevNarrow(narrow);
+
+    if (!narrow) {
+      setSheet(false);
+      setImmersive(false);
+    }
+  }
 
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),

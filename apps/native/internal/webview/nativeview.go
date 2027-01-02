@@ -29,7 +29,7 @@ const deviceMachineUA = "DexDeviceMachine/"
 
 func appleWorkspaceAgent(platform string) string {
 	if platform == "ios" {
-		return "DexWorkspace/1 DexPlatform/iOS DexShell/2 DexNativeNav/1"
+		return "DexWorkspace/1 DexPlatform/iOS DexShell/2"
 	}
 	agent := "DexWorkspace/1 DexPlatform/macOS"
 	if hostname, err := os.Hostname(); err == nil {

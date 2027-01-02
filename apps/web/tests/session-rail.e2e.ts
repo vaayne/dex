@@ -251,14 +251,15 @@ test("desktop Chat shows the session rail, collapses, restores the choice, and k
   const drawer = screen.getByRole("dialog", "Board");
 
   await expect(drawer).toBeVisible();
-  await expect(rail.getByRole("combobox")).toHaveCount(0);
+  await expect(rail.getByRole("combobox", "Filter Board by Bot")).toHaveCount(1);
   await rail.getByRole("button", "Search Board").click();
   await rail.getByRole("searchbox").fill("Rail alpha");
   await expect(alphaLink).toBeVisible();
   await rail.getByRole("button", "New task or session").click();
-  await browser.keyboard.press("Meta+Alt+1");
-  await expect(browser).toHaveURL(main);
+  await expect(screen.getByRole("dialog", "New session")).toBeVisible();
   await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog", "New session")).toBeHidden();
+  await expandDrawer.click();
   await expect(drawer).toBeVisible();
   await browser.keyboard.press("Meta+Alt+1");
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${alpha.id}`);
@@ -379,8 +380,10 @@ test("remote desktop temporarily yields the rail and restores it on close", asyn
 
   await browser.setViewport({ width: 390, height: 844 });
   await screen.getByRole("button", { name: "Remote desktop: Local", exact: true }).click();
-  await expect(desktop).toBeVisible();
-  await screen.getByRole("button", { name: /^Board(?: |$)/ }).click();
+  await expect(
+    browser.locator('aside[aria-label="Remote desktop of Local"] [data-layout="full"]'),
+  ).toBeVisible();
+  await screen.getByRole("button", { name: "Open Board", exact: true }).click();
   await expect(screen.getByRole("dialog", "Board")).toBeVisible();
   await expect(desktop).toHaveCount(0);
 });
@@ -1256,7 +1259,8 @@ test("Work keeps both Bots visible across navigation and excludes Main", async (
   await link(a.id, first.id).click();
   await expect(browser).toHaveURL(`/b/${a.id}/s/${first.id}`);
   await rail.getByRole("searchbox").fill("");
-  await expect(rail.getByRole("combobox")).toHaveCount(0);
+  await expect(rail.getByRole("combobox")).toHaveCount(1);
+  await expect(rail.getByRole("combobox")).toHaveValue("");
   await expect(
     browser.locator(`${railSelector} a[href="/b/${a.id}"], ${railSelector} a[href="/b/${b.id}"]`),
   ).toHaveCount(1);

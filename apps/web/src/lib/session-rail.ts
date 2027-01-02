@@ -1,3 +1,4 @@
+import { DESKTOP_MEDIA_QUERY } from "./layout";
 import type { Bot, WorkItem, WorkPage, WorkBranch, WorkUnread } from "../api/generated/types.gen";
 import type { StatusBadgeStatus, StatusBadgeTone } from "../components/ui/status-badge";
 import { switcherRowStatus, switcherSessionState, type SwitcherSession } from "./session-switcher";
@@ -42,8 +43,8 @@ export function sessionRailLimit(paneWidth: number, gap: number) {
 /** The minimum stage width beside the left sidebar that fits the Chat column and the rail together. */
 export const sessionRailMinPaneWidth = 840;
 
-/** Desktop and tablet windows (>= 1024px) may dock the rail when the stage has room. */
-export const sessionRailMediaQuery = "(min-width: 1024px)";
+/** Matches the single structural desktop breakpoint across all platforms. */
+export const sessionRailMediaQuery = DESKTOP_MEDIA_QUERY;
 
 export type SessionRailPreference = "open" | "collapsed";
 

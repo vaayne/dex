@@ -198,7 +198,10 @@ test("resizes the desktop sidebar and opens the drawer on narrow desktop", async
   await expect(browser).toHaveURL("/integrations");
   await sidebar.getByRole("link", /^Settings(?:,|$)/).click();
   await expect(browser).toHaveURL("/settings/general");
-  await sidebar.getByRole("link", /^Dex(?:,|$)/).click();
+  await sidebar
+    .getByRole("navigation", "Bots")
+    .getByRole("link", /^Dex(?:,|$)/)
+    .click();
   await expect(browser).toHaveURL("/b/default");
 
   await app.open("/b/default");
@@ -288,7 +291,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
   const board = screen.getByTestId("session-rail");
   const filter = board.getByRole("combobox", "Filter Board by Bot");
   await expect(board.getByRole("searchbox")).toBeFocused();
-  await expect(filter).toHaveCount(0);
+  await expect(filter).toHaveCount(1);
   const expand = board.getByRole("link", "Expand Board to full page");
   await expand.click();
   const choice = screen.getByRole("combobox", "Filter Board by Bot");
@@ -296,7 +299,6 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
   await choice.selectOption({ value: last.id });
   const chat = screen.getByRole("navigation", "Bots").getByRole("link", new RegExp(`^${first.name}`));
   await chat.click();
-  await expect(board.getByRole("link", `Open ${last.name} Main`)).toHaveCount(0);
   await board.getByRole("button", "New task or session").click();
   await expect(screen.getByRole("button", `New session · ${first.name}`)).toBeVisible();
   await screen.getByRole("button", "New task", { exact: true }).click();
@@ -310,7 +312,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
     board.getByRole("searchbox").fill(prefix),
   ]);
 
-  expect(new URL(visible.url).searchParams.has("botId")).toBe(false);
+  expect(new URL(visible.url).searchParams.get("botId")).toBe(last.id);
   await expand.click();
   await expect(choice).toHaveValue(last.id);
 
@@ -328,7 +330,7 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
   await expect(screen.getByRole("button", "Expand Board", { exact: true })).toBeVisible();
   const [hidden] = await Promise.all([browser.waitForRequest(work), browser.keyboard.press("Meta+Alt+1")]);
   expect(new URL(hidden.url).searchParams.get("q")).toBe(first.name);
-  expect(new URL(hidden.url).searchParams.has("botId")).toBe(false);
+  expect(new URL(hidden.url).searchParams.get("botId")).toBe(last.id);
 
   await browser.setViewport({ width: 600, height: 844 });
   expect(await browser.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true);
@@ -340,8 +342,8 @@ test("TestUser keeps the full Board Bot choice separate from desktop Chat", asyn
     board.getByRole("searchbox").fill(last.name),
   ]);
 
-  expect(new URL(narrow.url).searchParams.has("botId")).toBe(false);
-  await expect(filter).toHaveCount(0);
+  expect(new URL(narrow.url).searchParams.get("botId")).toBe(last.id);
+  await expect(filter).toHaveCount(1);
   await board.getByRole("button", "New task or session").click();
   await expect(screen.getByRole("button", `New session · ${first.name}`)).toBeVisible();
 
@@ -1119,7 +1121,9 @@ test("hides desktop Bot settings gear until row hover or keyboard focus, while k
 
   // Hovering the Bot row reveals the gear.
   const rowBox = await browser.evaluate((sel) => {
-    const r = document.querySelector(sel)!.getBoundingClientRect();
+    const el = document.querySelector(sel)!;
+    el.scrollIntoView({ block: "center" });
+    const r = el.getBoundingClientRect();
 
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   }, rowSelector);
@@ -1133,7 +1137,7 @@ test("hides desktop Bot settings gear until row hover or keyboard focus, while k
 
   // Keyboard focus on the Bot row reveals the gear via focus-visible.
   await browser.evaluate(() => {
-    document.querySelector<HTMLElement>('#desktop-sidebar a[href="/integrations"]')?.focus();
+    document.querySelector<HTMLElement>('#desktop-sidebar a[href="/bots"]')?.focus();
   });
   await browser.keyboard.press("Tab");
   await browser.keyboard.press("Tab");

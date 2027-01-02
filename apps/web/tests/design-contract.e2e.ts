@@ -1034,7 +1034,10 @@ test("the main pane floats on desktop browsers and macOS desktop hosts, staying 
 
     await touchPane.waitFor({ state: "visible" });
     expect(await touch.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-    expect(await touchPane.evaluate((node) => getComputedStyle(node).borderRadius)).toBe("0px");
+    expect(
+      await touchPane.evaluate((node) => parseFloat(getComputedStyle(node).borderRadius)),
+      "touch desktop layout keeps the floating pane",
+    ).toBeGreaterThanOrEqual(20);
   } finally {
     await touchBrowser.close();
   }
@@ -1052,9 +1055,9 @@ test("the main pane floats on desktop browsers and macOS desktop hosts, staying 
   expect(macDesktop.radius, "macOS native desktop radius").toBeGreaterThanOrEqual(20);
   expect(macDesktop.shadow, "macOS native desktop shadow").not.toBe("none");
 
-  // Mobile thin shells stay full-bleed even at wide viewport widths.
-  await browser.evaluate(() => document.documentElement.classList.add("dex-mobile"));
-  expect((await surface()).radius, "mobile thin-shell radius").toBe(0);
+  // Mobile layout (< 64rem) stays full-bleed across all hosts including native thin shells.
+  await browser.setViewport({ width: 1023, height: 800 });
+  expect((await surface()).radius, "mobile layout radius").toBe(0);
 });
 
 test("page titles, the Chat welcome, and Markdown headings use Newsreader", async ({

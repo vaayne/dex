@@ -179,13 +179,12 @@ not-found, which the browser contract asserts. It composes the shipped
 primitives (`Button`, `StatusBadge`, inputs, `BotAvatar`, page frames) with
 fixed specimens for colors, type, spacing, radii, shadows, controls,
 business rows, and a core page composition, and switches Light/Dark and
-Pointer/Touch through the same `.dark` / `.dex-mobile` mechanisms the hosts
-use. It is a review instrument, not a shipped route.
+Pointer/Touch through the `.dark` / `[data-density-preview="touch"]` mechanisms (production touch sizing follows `@media (pointer: coarse)`). It is a review instrument, not a shipped route.
 
 ## Platform ownership and navigation
 
 Adobe Spectrum 2 owns Web components, spacing, density, and component states. Apple HIG owns the macOS, iPhone, and iPad shell. Material 3 owns the Android shell, including Back and system navigation. Radix semantic tokens in `apps/web/theme/tokens.json` own Dex colors on every host. Platform accessibility requirements and WCAG win over upstream visual defaults, and Dex exceptions are recorded in `DESIGN.md`.
 
-Web and installed windows use the same sidebar. It opens in a drawer below 1024 px. iPhone uses HIG tabs and sheets. iPad switches to a docked split layout at the Pad tier. Android uses Material navigation and Back. macOS keeps native title bar and menu ownership. The embedded Web canvas never duplicates shell chrome.
+All platforms (Web, PWA, macOS, iOS/iPadOS, and Android) share the same Web UI implementation inside `apps/web` with exactly two layout modes switched at `64rem` (`1024px`): `desktop` (docked resizable sidebar, floating pane, inline Board rail when stage >= `840px`, split Remote Desktop) and `mobile` (left navigation drawer, full-bleed pane, Board drawer, full-screen Remote Desktop with chat peek sheet). No third tablet/pad layout, native business sidebar, or native bottom tab bar exists. Native clients own only thin OS adapters (window controls, titlebar geometry, menus, Back, share intake, notifications, widgets, Live Activities, and standalone HTML/Remote Desktop viewers).
 
 See [Stitch project record](../design/stitch.md) for project ID, screen versions, color checks, and the required generation, screenshot, and real-device order.

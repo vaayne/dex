@@ -7,7 +7,6 @@ export const loadAutomationsPage = () => import("../routes/automations");
 export const loadBotPage = () => import("../routes/bot");
 export const loadGeneralSettingsPage = () => import("../routes/general-settings");
 export const loadPromptsPage = () => import("../routes/prompts");
-export const loadSettingsIndexPage = () => import("../routes/settings-index");
 export const loadProvidersPage = () => import("../routes/providers");
 export const loadChannelPage = () => import("../routes/channels");
 export const loadBotIntegrationsPage = () => import("../routes/skills");
@@ -31,7 +30,6 @@ export function preloadCoreRoutes(): Promise<void> {
 async function warmCoreRoutes() {
   for (const load of [
     loadBoardPage,
-    loadSettingsIndexPage,
     loadGeneralSettingsPage,
     loadProvidersPage,
     loadRunnersPage,

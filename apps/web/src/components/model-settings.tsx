@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { getSettingsQueryKey, listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { setContextWindow } from "../api/generated/sdk.gen";
 import { useApp } from "../lib/app-state";
 import type { BotSettings } from "../lib/bot-scope";
 import { botModel, findModel, saveBot, thinkingNames } from "../lib/bot";
+import { settingsReturnState } from "../lib/project-navigation";
 import { queryClient } from "../lib/queries";
 import { ContextWindowRow } from "./context-window";
 import { ModelPicker } from "./model-picker";
@@ -12,7 +13,7 @@ import { Note, SettingRow } from "./page";
 
 // Pickers open a popover, but they look like the Selects in the same form.
 const pickerClass =
-  "flex min-h-9 max-sm:min-h-11 py-1 w-full items-center justify-between gap-2 rounded-dex-field border border-input bg-background px-3 text-left text-sm text-foreground outline-none transition-[border-color,background-color] hover:border-ring/50 hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:w-[220px]";
+  "flex min-h-9 max-lg:min-h-11 py-1 w-full items-center justify-between gap-2 rounded-dex-field border border-input bg-background px-3 text-left text-sm text-foreground outline-none transition-[border-color,background-color] hover:border-ring/50 hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 lg:w-[220px]";
 
 function Chevron() {
   return (
@@ -37,6 +38,11 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
   const { bot } = settings;
   const botId = bot.id!;
   const { notify } = useApp();
+
+  const { pathname, href } = useLocation({
+    select: (location) => ({ pathname: location.pathname, href: location.href }),
+  });
+
   const models = useQuery(listModelsOptions());
   const model = botModel(bot, models.data?.models);
   const fallback = findModel(bot.fallbackProvider, bot.fallbackModelId, models.data?.models);
@@ -116,7 +122,11 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
         <div className="border-t border-border px-4 py-3">
           <Note>
             Add a provider first.{" "}
-            <Link className="font-medium text-sidebar-accent-foreground underline" to="/settings/providers">
+            <Link
+              className="font-medium text-sidebar-accent-foreground underline"
+              to="/settings/providers"
+              state={settingsReturnState(pathname, href)}
+            >
               Go to Providers
             </Link>
           </Note>

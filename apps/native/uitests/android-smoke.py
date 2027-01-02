@@ -78,7 +78,6 @@ def run():
         tap("Sign in")
 
     def open_chat():
-        tap("Dex QA")
         get("Message Dex QA", kind="android.widget.EditText")
 
     def send(marker):
@@ -88,9 +87,8 @@ def run():
         get("echo: " + marker, wait=30)
 
     def open_general_settings():
-        tap("Back to Bots")
+        tap("Show sidebar")
         tap("Settings")
-        tap("General")
         # A successful authenticated API load renders this Web-only heading.
         get("Bot defaults")
 

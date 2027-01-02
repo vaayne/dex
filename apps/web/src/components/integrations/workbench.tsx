@@ -60,7 +60,7 @@ export function WorkbenchSurface({ className, children }: { className?: string; 
     <div
       data-workbench-surface=""
       className={cn(
-        "dex-group overflow-hidden rounded-dex-group border border-border bg-popover shadow-inset-card dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
+        "dex-group overflow-hidden rounded-dex-group border border-border bg-popover shadow-inset-card",
         className,
       )}
     >
@@ -126,7 +126,7 @@ export function WorkbenchEmpty({
 }) {
   return (
     <WorkbenchSurface className="px-4 py-4">
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 space-y-1">
           <h3 className="text-sm font-medium text-foreground">{title}</h3>
           {description ? (

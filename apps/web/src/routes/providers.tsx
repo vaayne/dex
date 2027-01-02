@@ -212,7 +212,7 @@ function ProviderRow({
           </p>
           <Button
             size="sm"
-            className="max-sm:h-11"
+            className="max-lg:h-11"
             variant="ghost"
             disabled={retry.isPending}
             onClick={() =>

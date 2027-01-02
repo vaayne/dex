@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -34,14 +33,12 @@ type botAvatarImage struct {
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	attention       *core.Signal[*api.BoardAttention]
-	held            *core.Signal[*api.ListHeldEvents200JSONResponse]
-	connected       *core.Signal[bool]
-	feedFailed      *core.Signal[bool]
-	retry           func()
-	setMainPreviews func(bool)
-	setNativeNav    func(bool)
-	bots            *core.Signal[[]api.Bot]
+	attention  *core.Signal[*api.BoardAttention]
+	held       *core.Signal[*api.ListHeldEvents200JSONResponse]
+	connected  *core.Signal[bool]
+	feedFailed *core.Signal[bool]
+	retry      func()
+	bots       *core.Signal[[]api.Bot]
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
@@ -64,23 +61,16 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	report := func(failed *bool, err error) {
 		post(func() { *failed = err != nil; s.feedFailed.Set(botsFailed || boardFailed) })
 	}
-	var previews atomic.Bool
 	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
-		v, err := client.GetBoardAttention(ctx, previews.Load())
+		v, err := client.GetBoardAttention(ctx, false)
 		report(&boardFailed, err)
 		return v, err
 	}, s.attention.Set, expire)
-	s.setMainPreviews = func(enabled bool) {
-		previews.Store(enabled)
-		refreshAttention()
-	}
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	avatars := core.NewSignalFunc(cx, map[botAvatarKey]botAvatarImage{}, nil)
 	var cancelAvatarRefresh context.CancelFunc
-	// Mac uses Web navigation. Only a negotiated native sidebar needs the
-	// Bot list there. Mobile also uses the list for Live Activities.
+	// Mac uses Web navigation. Mobile uses the Bot list for Live Activities.
 	mac := cx.Env().OS() == core.OSMacOS
-	var nativeNav atomic.Bool
 	loadBots := workspaceFeed(ctx, post, func(ctx context.Context) ([]api.Bot, error) {
 		v, err := client.ListBots(ctx)
 		report(&botsFailed, err)
@@ -136,12 +126,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		avatars.Set(next)
 	}, expire)
 	refreshBots := func() {
-		if !mac || nativeNav.Load() {
-			loadBots()
-		}
-	}
-	s.setNativeNav = func(active bool) {
-		if mac && !nativeNav.Swap(active) && active {
+		if !mac {
 			loadBots()
 		}
 	}
@@ -288,7 +273,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 						Body:       question.Text,
 					})
 				}
-				if !mac || nativeNav.Load() || (session.Main && session.TaskKey == nil) {
+				if !mac || (session.Main && session.TaskKey == nil) {
 					show(bots)
 					continue
 				}

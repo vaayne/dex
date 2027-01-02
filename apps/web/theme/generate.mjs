@@ -439,8 +439,13 @@ ${dimensions.map((key) => `\t\t${(field(key) + ":").padEnd(sizeWidth + 2)}${tier
 }`;
 }
 
+const coarseSizes = cssSizes(":root", sizes.touch)
+  .split("\n")
+  .map((line) => `  ${line}`)
+  .join("\n");
+
 const output = {
-  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light, false)}\n\n${cssBlock(".dark", dark, true)}\n\n${cssSizes(":root", sizes.pointer)}\n\n${cssSizes(".dex-mobile", sizes.touch)}\n\n${cssMotion()}\n`,
+  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light, false)}\n\n${cssBlock(".dark", dark, true)}\n\n${cssSizes(":root", sizes.pointer)}\n\n@media (pointer: coarse) {\n${coarseSizes}\n}\n\n${cssSizes('[data-density-preview="touch"]', sizes.touch)}\n\n${cssMotion()}\n`,
 
   "apps/native/internal/theme/tokens_gen.go": `// ${header}
 

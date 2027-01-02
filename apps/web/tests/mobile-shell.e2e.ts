@@ -72,8 +72,8 @@ test("TestUser can scan tasks and quick-add for the filtered Bot on phone Web", 
 
 test("TestUser keeps the Board task draft and assignee across rotation", async ({ app, browser, screen }) => {
   // Given an inline draft assigned to a different Bot in the current project.
-  const landscape = { width: 844, height: 390 };
-  await browser.setViewport(landscape);
+  const desktopNarrow = { width: 1024, height: 600 };
+  await browser.setViewport(desktopNarrow);
   await app.open("/bots");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
   const name = "Rotate " + randomUUID().slice(0, 8);
@@ -92,14 +92,14 @@ test("TestUser keeps the Board task draft and assignee across rotation", async (
   await title.fill(name);
   await assignee.selectOption({ value: bot.id });
 
-  // When the inline form gives way to the phone toolbar and comes back.
+  // When the inline form gives way to the mobile toolbar and comes back.
   await browser.setViewport(phone);
   await expect(title).toHaveCount(0);
-  await browser.setViewport(landscape);
+  await browser.setViewport(desktopNarrow);
   await expect(title).toHaveValue(name);
   await expect(assignee).toHaveValue(bot.id);
 
-  // Then an open phone form also keeps its edits when the toolbar moves.
+  // Then an open mobile form also keeps its edits when the toolbar moves.
   await browser.setViewport(phone);
   await expect(title).toHaveCount(0);
   const add = screen.getByRole("button", "New task");
@@ -107,7 +107,7 @@ test("TestUser keeps the Board task draft and assignee across rotation", async (
   const dialog = screen.getByRole("dialog", "New task");
   const draft = dialog.getByRole("textbox", "Task title");
   await draft.fill(name + " edited");
-  await browser.setViewport(landscape);
+  await browser.setViewport(desktopNarrow);
   await expect(browser.locator('input[aria-label="Task title"]')).toHaveCount(1);
   await expect(draft).toHaveValue(name + " edited");
   await expect(dialog.getByRole("combobox", "Assignee Bot")).toHaveValue(bot.id);
@@ -202,7 +202,7 @@ test("narrow Web opens Workspace pages and Board attention from the drawer", asy
   await last.click();
   await expect(browser).toHaveURL(target!);
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board").click();
-  await expect(browser).toHaveURL("/board");
+  await expect(browser).toHaveURL(`/board?bot=${bot.id}`);
 
   await app.open(`/b/${bot.id}`);
   const actions = browser.locator(".dex-chat-titlebar > :last-child button");
@@ -350,7 +350,8 @@ test("phone home closes overlays on native Back without a bottom tab bar", async
   await expect(screen.getByRole("dialog", "Create bot")).toBeVisible();
   await browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back")));
   await expect(screen.getByRole("dialog", "Create bot")).toHaveCount(0);
-  await expect(screen.getByRole("navigation", "Workspace")).toBeVisible();
+  await expect(screen.getByRole("button", /^Show sidebar/)).toBeVisible();
+  await expect(screen.getByRole("heading", "Bots")).toBeVisible();
 });
 
 test("thin shell phone Chat keeps Send above the bottom safe area", async ({ app, browser, screen }) => {
@@ -726,13 +727,15 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   const backState = () =>
     browser.evaluate(() => JSON.parse(sessionStorage.getItem("test.can-go-back") ?? "null"));
 
-  // Given a fresh workspace, the root opens Bots and offers Back to Android.
+  // Given a fresh workspace, the root opens Default Bot Main and leaves Back to Android.
   await app.open("/");
-  await expect(browser).toHaveURL("/bots");
+  await expect(browser).toHaveURL("/b/default");
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
 
-  // When a sheet opens, then Back goes to Web until the sheet closes.
-  await screen.getByRole("button", "New bot", { exact: true }).click();
+  // When a sheet opens via the shared drawer, then Back goes to Web until the sheet closes.
+  await screen.getByRole("button", /^Show sidebar/).click();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await drawer.getByRole("button", "New bot", { exact: true }).click();
   await expect(screen.getByRole("dialog", "Create bot")).toBeVisible();
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
   const back = () => browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back")));
@@ -749,7 +752,8 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
     throwOnError: true,
   });
 
-  await screen
+  await screen.getByRole("button", /^Show sidebar/).click();
+  await drawer
     .getByRole("navigation", "Workspace")
     .getByRole("link", /^Board/)
     .click();
@@ -761,11 +765,12 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
 
   await expect(browser).toHaveURL(target);
   await expect(screen.getByRole("textbox", "Message Share target")).toHaveValue("Shared notes");
-  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
 
   await screen.getByRole("button", "Board", { exact: true }).click();
   const boardItem = screen.getByRole("dialog", "Board");
   await expect(boardItem).toBeVisible();
+  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
   await back();
   await expect(boardItem).toBeHidden();
   await expect(browser).toHaveURL(target);
@@ -773,9 +778,6 @@ test("mobile thin shell restores its route, reports Back, and opens a shared dra
   // A new document at the workspace root restores the last route.
   await app.open("/");
   await expect(browser).toHaveURL(target);
-  await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: true });
-  await back();
-  await expect(browser).toHaveURL("/bots");
   await expect.poll(backState).toEqual({ op: "canGoBack", canGoBack: false });
 });
 

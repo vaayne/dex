@@ -1,3 +1,4 @@
+import { getLayoutMode } from "../lib/layout";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { BotAvatar } from "./bot-avatar";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
@@ -417,7 +418,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
   const quickProcess = active[0]?.type === "process" && active[0].state === "running" ? active[0] : null;
 
   function expand(command?: string) {
-    const sheet = matchMedia("(width < 640px), (height < 500px)").matches;
+    const sheet = getLayoutMode() === "mobile" || matchMedia("(height < 500px)").matches;
 
     if (sheet && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     playHaptic("selection");

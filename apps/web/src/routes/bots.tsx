@@ -1,20 +1,20 @@
 import { useContext, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { ListFilter, Plus, Search, Settings } from "lucide-react";
-import type { Bot } from "../api/generated/types.gen";
+import type { Bot, MainPreview } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
-import { BotCreateDialog } from "../components/bot-create-dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Empty, FramedPage, ShellContext } from "../components/page";
-import { workspaceNavItems } from "../components/sidebar";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { useApp } from "../lib/app-state";
+import { boardAttentionOptions } from "../lib/board-attention";
 import { instructionsDirty } from "../lib/instructions";
-import { formatTabBadge } from "../lib/mobile-nav";
+import { formatTabBadge } from "../lib/route-parent";
 import { useNavigation } from "../lib/navigation-model";
 import { playHaptic } from "../lib/native-host";
-import { cancelHoverPrefetch, prefetchBot, prefetchSettings, scheduleHoverPrefetch } from "../lib/prefetch";
+import { cancelHoverPrefetch, prefetchBot, scheduleHoverPrefetch } from "../lib/prefetch";
 
 function botActivitySummary(bot: Bot) {
   const active = bot.activity?.activeSessions ?? 0;
@@ -28,52 +28,57 @@ function botActivitySummary(bot: Bot) {
   return undefined;
 }
 
+function previewTimestamp(at: number) {
+  if (at <= 0) return "";
+
+  const date = new Date(at);
+  const now = new Date();
+
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  return sameDay
+    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
+    : date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 export function BotsPage() {
-  const { openSearch, phone } = useContext(ShellContext);
+  const { openSearch, openCreateBot } = useContext(ShellContext);
   const { draft } = useApp();
-  const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
-  const { bots, visibleBots, model, attention, errors } = useNavigation();
+  const { bots, visibleBots, model } = useNavigation();
+  const previewsQuery = useQuery(boardAttentionOptions(true));
   const byId = new Map(model.bots.map((bot) => [bot.id, bot]));
 
-  const needle = phone ? "" : query.trim().toLowerCase();
+  const previews = new Map<string, MainPreview>();
 
-  const visible = visibleBots.filter((bot) =>
-    [bot.name, bot.modelId, bot.provider].some((field) => field.toLowerCase().includes(needle)),
-  );
+  for (const preview of previewsQuery.data?.mainPreviews ?? []) {
+    previews.set(preview.botId, preview);
+  }
 
-  const settingsLabel = errors
-    ? `Settings, ${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`
-    : "Settings";
+  const needle = query.trim().toLowerCase();
 
-  const boardBadge = formatTabBadge(attention);
-  const automationFailed = (bots.data?.bots ?? []).some((bot) => bot.activity?.automationFailed);
+  const sorted = [...visibleBots].sort((a, b) => {
+    const timeA = previews.get(a.id!)?.at ?? 0;
+    const timeB = previews.get(b.id!)?.at ?? 0;
+
+    return timeB - timeA;
+  });
+
+  const visible = sorted.filter((bot) => {
+    const preview = previews.get(bot.id!);
+
+    return [bot.name, bot.modelId, bot.provider, preview?.text ?? ""].some((field) =>
+      field.toLowerCase().includes(needle),
+    );
+  });
 
   return (
     <FramedPage
-      headerLeading={
-        phone ? (
-          <Link
-            to="/settings"
-            aria-label={settingsLabel}
-            title={settingsLabel}
-            onPointerDown={() => prefetchSettings()}
-            onFocus={() => prefetchSettings()}
-            onClick={() => playHaptic("selection")}
-            className="relative flex size-11 shrink-0 items-center justify-center rounded-dex-field text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
-          >
-            <Settings className="size-5" aria-hidden />
-            {errors > 0 ? (
-              <span
-                aria-hidden
-                className="absolute top-2.5 right-2.5 size-2 rounded-full bg-red-solid ring-2 ring-sidebar"
-              />
-            ) : null}
-          </Link>
-        ) : undefined
-      }
-      headerTitle={phone ? "Dex" : "Bots"}
-      title={phone ? "Dex" : "Bots"}
+      headerTitle="Bots"
+      title="Bots"
       actions={
         <>
           <Button
@@ -82,7 +87,7 @@ export function BotsPage() {
             aria-label="Search workspace"
             aria-haspopup="dialog"
             onClick={openSearch}
-            className="size-11 rounded-lg sm:hidden"
+            className="size-11 rounded-lg lg:hidden"
           >
             <Search aria-hidden />
           </Button>
@@ -92,154 +97,17 @@ export function BotsPage() {
             aria-label="Search workspace"
             aria-haspopup="dialog"
             onClick={openSearch}
-            className="hidden size-10 sm:inline-flex"
+            className="hidden size-10 lg:inline-flex"
           >
             <Search aria-hidden />
           </Button>
-          <Button
-            variant="secondary"
-            onClick={() => setCreating(true)}
-            className={phone ? "hidden sm:inline-flex" : "h-11 max-sm:w-11 sm:h-10"}
-          >
-            <Plus aria-hidden /> <span className="max-sm:sr-only">New bot</span>
+          <Button variant="secondary" onClick={openCreateBot} className="h-11 max-lg:w-11 lg:h-10">
+            <Plus aria-hidden /> <span className="max-lg:sr-only">New bot</span>
           </Button>
         </>
       }
     >
-      {phone ? (
-        <div className="mx-auto flex w-full max-w-[360px] flex-col gap-5 pb-4">
-          <nav aria-label="Workspace" className="grid grid-cols-2 gap-1.5 min-[22.5rem]:grid-cols-4">
-            {workspaceNavItems.map((item) => {
-              const Icon = item.icon;
-              const prefetch = "prefetch" in item ? item.prefetch : undefined;
-
-              const itemLabel =
-                item.area === "board" && boardBadge
-                  ? `Board, ${attention} ${attention === 1 ? "item needs" : "items need"} attention`
-                  : item.area === "automations" && automationFailed
-                    ? "Automations, latest run failed"
-                    : item.label;
-
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  aria-label={itemLabel}
-                  onPointerDown={prefetch}
-                  onFocus={prefetch}
-                  onClick={() => playHaptic("selection")}
-                  className="dex-nav-row flex min-h-14 min-w-0 flex-col items-center justify-center gap-1.5 rounded-dex-field px-1 py-2 text-center text-xs font-medium text-foreground transition-colors hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="relative flex items-center justify-center text-muted-foreground">
-                    <Icon className="size-5" aria-hidden />
-                    {item.area === "board" && boardBadge ? (
-                      <span
-                        aria-hidden
-                        className="absolute -top-1.5 left-full rounded-full bg-orange-tint px-1.5 text-dex-micro font-semibold text-orange tabular-nums"
-                      >
-                        {boardBadge}
-                      </span>
-                    ) : null}
-                    {item.area === "automations" && automationFailed ? (
-                      <span
-                        role="img"
-                        aria-label="Latest run failed"
-                        className="absolute -top-0.5 -right-1 size-2 rounded-full bg-red-solid ring-2 ring-sidebar"
-                      />
-                    ) : null}
-                  </span>
-                  <span className="w-full truncate">{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          <section aria-label="Bots" className="flex flex-col gap-1">
-            <div className="flex items-center justify-between px-2">
-              <h2 className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">Bots</h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="New bot"
-                onClick={() => setCreating(true)}
-                className="-mr-2 size-11 rounded-dex-field text-muted-foreground hover:text-foreground"
-              >
-                <Plus className="size-5" aria-hidden />
-              </Button>
-            </div>
-
-            {bots.isPending ? (
-              <Loading />
-            ) : bots.isError ? (
-              <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
-            ) : visible.length ? (
-              <ul aria-label="Bots" className="flex flex-col">
-                {visible.map((bot) => {
-                  const navBot = byId.get(bot.id!);
-                  const status = navBot?.status;
-                  const unread = navBot?.unread ?? 0;
-                  const thinking = status === "working" || (bot.activity?.activeSessions ?? 0) > 0;
-
-                  const label = [
-                    bot.name,
-                    status === "needs" ? "Needs you" : thinking ? "Running" : "Idle",
-                    unread > 0 ? `${unread} unread` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(", ");
-
-                  return (
-                    <li key={bot.id}>
-                      <Link
-                        to="/b/$botId"
-                        params={{ botId: bot.id! }}
-                        aria-label={label}
-                        onClick={() => playHaptic("selection")}
-                        onPointerDown={() => prefetchBot(bot.id!)}
-                        className="dex-nav-row flex min-h-[52px] w-full min-w-0 items-center gap-3 rounded-dex-field px-2 py-1.5 transition-colors hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <BotAvatar
-                          bot={bot}
-                          size={40}
-                          thinking={thinking}
-                          className="size-10 shrink-0 text-xs"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                          {bot.name}
-                        </span>
-                        {status === "needs" ? (
-                          <span
-                            aria-hidden
-                            className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-orange"
-                          >
-                            <span className="size-2 shrink-0 rounded-full bg-orange-solid" />
-                            Needs you
-                          </span>
-                        ) : thinking ? (
-                          <span
-                            aria-hidden
-                            className="size-2 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
-                          />
-                        ) : null}
-                        {unread > 0 ? (
-                          <span
-                            aria-hidden
-                            className="shrink-0 rounded-full bg-blue-tint px-2 py-0.5 text-xs font-medium text-blue tabular-nums"
-                          >
-                            {formatTabBadge(unread)}
-                          </span>
-                        ) : null}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <Empty title="No bots yet" />
-            )}
-          </section>
-        </div>
-      ) : bots.isPending ? (
+      {bots.isPending ? (
         <Loading />
       ) : bots.isError ? (
         <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
@@ -253,7 +121,7 @@ export function BotsPage() {
             <Input
               type="search"
               aria-label="Search bots"
-              placeholder="Filter by name or model"
+              placeholder="Filter by name, model, or recent message"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className="h-11 pr-3 pl-[calc(2rem_+_4px)]"
@@ -262,28 +130,33 @@ export function BotsPage() {
           {visible.length ? (
             <ul aria-label="Bots">
               {visible.map((bot) => {
-                const navBot = byId.get(bot.id!);
+                const botId = bot.id!;
+                const navBot = byId.get(botId);
+                const preview = previews.get(botId);
+                const previewText = preview?.text ? preview.text.replace(/\s+/g, " ").trim() : "";
+                const stamp = preview ? previewTimestamp(preview.at) : "";
+                const previewUnread = Boolean(preview?.unread);
                 const status = navBot?.status;
                 const unread = navBot?.unread ?? 0;
-                const thinking = status === "working";
+                const thinking = status === "working" || (bot.activity?.activeSessions ?? 0) > 0;
 
-                const detail = [needle ? bot.modelId : null, botActivitySummary(bot)]
-                  .filter(Boolean)
-                  .join(" · ");
+                const detail =
+                  previewText ||
+                  [needle ? bot.modelId : null, botActivitySummary(bot)].filter(Boolean).join(" · ");
 
                 const dirty = instructionsDirty(draft, bot);
 
                 return (
-                  <li key={bot.id} className="flex items-center gap-1">
+                  <li key={botId} className="flex items-center gap-1">
                     <Link
                       to="/b/$botId"
-                      params={{ botId: bot.id! }}
+                      params={{ botId }}
                       onClick={() => playHaptic("selection")}
                       onPointerEnter={() =>
-                        scheduleHoverPrefetch(`bots-row:${bot.id!}`, () => prefetchBot(bot.id!))
+                        scheduleHoverPrefetch(`bots-row:${botId}`, () => prefetchBot(botId))
                       }
-                      onPointerLeave={() => cancelHoverPrefetch(`bots-row:${bot.id!}`)}
-                      onPointerDown={() => prefetchBot(bot.id!)}
+                      onPointerLeave={() => cancelHoverPrefetch(`bots-row:${botId}`)}
+                      onPointerDown={() => prefetchBot(botId)}
                       className="dex-nav-row flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-dex-field px-1 py-1.5 hover:bg-accent active:bg-accent"
                     >
                       <BotAvatar
@@ -295,50 +168,57 @@ export function BotsPage() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{bot.name}</span>
                         {detail ? (
-                          <span className="block wrap-anywhere text-xs text-muted-foreground">{detail}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{detail}</span>
                         ) : null}
                       </span>
-                      {status === "working" ? (
-                        <span
-                          role="status"
-                          className="flex shrink-0 items-center gap-1.5 rounded-full bg-green-tint px-2 py-0.5 text-xs font-medium text-green"
-                        >
-                          <span
-                            aria-hidden
-                            className="size-1.5 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
-                          />
-                          Running
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        {stamp ? (
+                          <span className="text-xs tabular-nums text-muted-foreground">{stamp}</span>
+                        ) : null}
+                        <span className="flex items-center gap-1.5">
+                          {status === "needs" ? (
+                            <span
+                              role="status"
+                              className="flex shrink-0 items-center gap-1.5 rounded-full bg-orange-tint px-2 py-0.5 text-xs font-medium text-orange"
+                            >
+                              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
+                              Needs you
+                            </span>
+                          ) : thinking ? (
+                            <span
+                              role="status"
+                              className="flex shrink-0 items-center gap-1.5 rounded-full bg-green-tint px-2 py-0.5 text-xs font-medium text-green"
+                            >
+                              <span
+                                aria-hidden
+                                className="size-1.5 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
+                              />
+                              Running
+                            </span>
+                          ) : (
+                            <span className="sr-only">Idle</span>
+                          )}
+                          {previewUnread || unread > 0 ? (
+                            <span
+                              role="img"
+                              aria-label={previewUnread && unread === 0 ? "Unread" : `${unread} unread`}
+                              className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground tabular-nums"
+                            >
+                              {previewUnread && unread === 0 ? "Unread" : formatTabBadge(unread)}
+                            </span>
+                          ) : null}
                         </span>
-                      ) : status === "needs" ? (
-                        <span
-                          role="status"
-                          className="flex shrink-0 items-center gap-1.5 rounded-full bg-orange-tint px-2 py-0.5 text-xs font-medium text-orange"
-                        >
-                          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
-                          Needs you
-                        </span>
-                      ) : (
-                        <span className="sr-only">Idle</span>
-                      )}
-                      {unread > 0 ? (
-                        <span
-                          role="img"
-                          aria-label={`${unread} unread`}
-                          className="shrink-0 rounded-full bg-blue-tint px-2 py-0.5 text-xs font-medium text-blue tabular-nums"
-                        >
-                          {unread}
-                        </span>
-                      ) : null}
+                      </span>
                     </Link>
                     <Link
                       to="/b/$botId/bot"
-                      params={{ botId: bot.id! }}
+                      params={{ botId }}
                       aria-label={`Bot settings for ${bot.name}`}
                       title={
                         dirty ? `Bot settings (${bot.name} · Unsaved draft)` : `Bot settings (${bot.name})`
                       }
                       onClick={() => playHaptic("selection")}
-                      className="relative inline-flex size-10 max-sm:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      className="relative inline-flex size-10 max-lg:size-11 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-dex-field text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
                       <Settings className="size-4" aria-hidden />
                       {dirty ? (
@@ -355,12 +235,11 @@ export function BotsPage() {
             </ul>
           ) : (
             <Empty title={needle ? "No matching bots" : "No bots yet"}>
-              {needle ? "Try a different Bot name or model." : null}
+              {needle ? "Try a different Bot name, model, or message." : null}
             </Empty>
           )}
         </div>
       )}
-      {creating ? <BotCreateDialog onClose={() => setCreating(false)} /> : null}
     </FramedPage>
   );
 }

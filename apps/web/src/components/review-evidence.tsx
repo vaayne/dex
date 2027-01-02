@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Monitor, Smartphone, Maximize, Minimize } from "lucide-react";
 import { listArtifactVersionsOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { TaskReview } from "../api/generated/types.gen";
+import { useLayoutMode } from "../lib/layout";
 import { ArtifactPreviewVisibility } from "../lib/native-host";
 import { Button } from "./ui/button";
 import { SegmentedControl } from "./segmented-control";
@@ -53,8 +54,8 @@ function Shot({ url, zoom, toggle }: { url: string; zoom: boolean; toggle: () =>
         alt={v.fileName}
         className={
           zoom
-            ? "mx-auto w-auto min-w-full max-w-none max-md:min-w-[150%] cursor-zoom-out"
-            : "mx-auto max-h-full max-w-full rounded-dex-group shadow-lg ring-1 ring-border max-md:max-h-none max-md:w-full"
+            ? "mx-auto w-auto min-w-full max-w-none max-lg:min-w-[150%] cursor-zoom-out"
+            : "mx-auto max-h-full max-w-full rounded-dex-group shadow-lg ring-1 ring-border max-lg:max-h-none max-lg:w-full"
         }
       />
     </Button>
@@ -78,7 +79,7 @@ export function ReviewEvidence({
   zoom: boolean;
   toggle: () => void;
 }) {
-  const [phone, setPhone] = useState(() => matchMedia("(width < 48rem)").matches);
+  const [phone, setPhone] = useState(useLayoutMode() === "mobile");
   const [preferBefore, setPreferBefore] = useState(false);
   const baseline = item.before !== undefined || item.beforeUrl || item.mobileBeforeUrl ? undefined : prior;
   const old = item.beforeUrl ?? baseline?.afterUrl;
@@ -98,14 +99,14 @@ export function ReviewEvidence({
       className={
         zoom
           ? "absolute inset-0 z-10 flex flex-col gap-3 bg-sidebar p-3"
-          : "flex min-h-0 min-w-0 flex-col gap-2.5 bg-sidebar px-3.5 py-3 md:row-span-2 md:gap-5 md:px-8 md:py-6"
+          : "flex min-h-0 min-w-0 flex-col gap-2.5 bg-sidebar px-3.5 py-3 lg:row-span-2 lg:gap-5 lg:px-8 lg:py-6"
       }
       style={{
         backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
         backgroundSize: "16px 16px",
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-1 md:mx-2">
+      <div className="flex flex-wrap items-center justify-between gap-1 lg:mx-2">
         {canCompare ? (
           <SegmentedControl
             label="Compare"
