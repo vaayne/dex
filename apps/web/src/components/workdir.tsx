@@ -71,6 +71,14 @@ export type WorkdirFormProps =
       locked?: boolean;
     });
 
+export function resolveWorkdirSubmit(
+  mode: WorkdirFormProps["mode"],
+  runnerId: string,
+  path: string,
+): Workdir {
+  return { runnerId, path: mode === "project" && !runnerId ? "" : path.trim() };
+}
+
 function useWorkdirForm(props: WorkdirFormProps) {
   const { workdir, mode, mutationKey, onSave, onClose } = props;
   const isProject = mode === "project";
@@ -251,7 +259,7 @@ function useWorkdirForm(props: WorkdirFormProps) {
       <Button
         type="button"
         disabled={busy || !runnersLoaded || unavailable}
-        onClick={() => save.mutate({ runnerId, path: runnerId ? path.trim() : "" })}
+        onClick={() => save.mutate(resolveWorkdirSubmit(mode, runnerId, path))}
       >
         {busy ? "Saving…" : "Apply"}
       </Button>

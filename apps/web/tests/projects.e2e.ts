@@ -245,15 +245,107 @@ test("Project settings preserve drafts, isolate saves, browse workdirs, and prop
     await page.getByRole("button", { name: "Done", exact: true }).click();
     expect((await getProject({ client, path: { projectId: a.id }, throwOnError: true })).data.icon).toBe("");
 
-    // Compact Back with an open overlay and unsaved draft closes the overlay without discard prompt.
+    // Compact Back with an open overlay and unsaved draft closes the overlay without discard prompt and restores focus.
     await desc.fill("Temp unsaved");
-    await page.getByRole("button", { name: "Choose", exact: true }).click();
+    let unexpectedPrompt = false;
+
+    const promptGuard = (d: { dismiss: () => Promise<void> }) => {
+      unexpectedPrompt = true;
+      void d.dismiss();
+    };
+
+    page.on("dialog", promptGuard);
+    const compactChoose = page.getByRole("button", { name: "Choose", exact: true });
+    await compactChoose.click();
     const sheet = page.getByRole("dialog", { name: "Project location" });
+    await sheet.waitFor();
+    await page.goBack();
+    await sheet.waitFor({ state: "hidden" });
+    expect(unexpectedPrompt).toBe(false);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(settingsPath);
+    expect(await desc.inputValue()).toBe("Temp unsaved");
+    await expect.poll(() => compactChoose.evaluate((el) => document.activeElement === el)).toBe(true);
+
+    // Escape also closes the overlay without losing the draft and restores focus.
+    await compactChoose.click();
     await sheet.waitFor();
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "hidden" });
+    expect(unexpectedPrompt).toBe(false);
     expect(await desc.inputValue()).toBe("Temp unsaved");
+    await expect.poll(() => compactChoose.evaluate((el) => document.activeElement === el)).toBe(true);
+    page.off("dialog", promptGuard);
     await page.getByRole("button", { name: "Discard", exact: true }).first().click();
+
+    // Delayed instructions save: editing back to the prior saved value mid-flight keeps the draft,
+    // and a failed retry keeps the draft with an inline error.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let releaseFirstPatch: (() => void) | undefined;
+    let firstPatchSeen!: () => void;
+
+    const firstPatchStarted = new Promise<void>((resolve) => {
+      firstPatchSeen = resolve;
+    });
+
+    let interceptStep = 0;
+    const patchUrl = "**/api/projects/" + a.id;
+    await page.route(patchUrl, async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.continue();
+
+        return;
+      }
+
+      interceptStep++;
+
+      if (interceptStep === 1) {
+        firstPatchSeen();
+        await new Promise<void>((resolve) => {
+          releaseFirstPatch = resolve;
+        });
+        await route.continue();
+
+        return;
+      }
+
+      if (interceptStep === 2) {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "injected failure" }),
+        });
+
+        return;
+      }
+
+      await route.continue();
+    });
+
+    await instructions.fill("Check the sky ABC");
+    await saveInstructions.click();
+    await firstPatchStarted;
+    await instructions.fill("Check the sky AB");
+    await instructions.fill("Check the sky");
+    releaseFirstPatch?.();
+    await page
+      .getByText("Project instructions saved. Your later edits are still an unsaved draft.")
+      .waitFor();
+    expect(await instructions.inputValue()).toBe("Check the sky");
+    await page.getByText(/Unsaved draft\./).waitFor();
+    expect(await saveInstructions.isDisabled()).toBe(false);
+
+    // Next save fails with HTTP 500 and preserves the draft.
+    await saveInstructions.click();
+    await page.getByText("Instructions not saved. Your draft is kept.").waitFor();
+    expect(await instructions.inputValue()).toBe("Check the sky");
+
+    // Retry succeeds after clearing the intercept and persists across reload.
+    await page.unroute(patchUrl);
+    await saveInstructions.click();
+    await page.getByText("Project instructions saved.", { exact: true }).waitFor();
+    await page.reload();
+    await instructions.waitFor();
+    expect(await instructions.inputValue()).toBe("Check the sky");
 
     // WorkdirDialog: browse real temp dir, reject invalid path keeping draft, prevent stale path on runner switch.
     await page.setViewportSize({ width: 1440, height: 900 });

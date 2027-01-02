@@ -109,12 +109,10 @@ export function ChannelPicker({
   owner,
   name,
   disabled,
-  onOpenChannel,
 }: {
   owner: ChannelTarget;
   name: string;
   disabled?: boolean;
-  onOpenChannel?: (channelId: string, label: string) => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -131,17 +129,7 @@ export function ChannelPicker({
           footer={null}
           showClose
         >
-          <ChannelList
-            owner={owner}
-            onOpenChannel={
-              onOpenChannel
-                ? (channelId, label) => {
-                    setOpen(false);
-                    onOpenChannel(channelId, label);
-                  }
-                : undefined
-            }
-          />
+          <ChannelList owner={owner} />
         </AdaptiveOverlay>
       )}
     </>
