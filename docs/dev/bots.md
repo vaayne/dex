@@ -114,9 +114,12 @@ Creation commits the Bot, Session and Project together without a model call.
 
 The shared Coordinator reports `settingsReadOnly: true` in Bot details and lists.
 Its saved settings, Bot memory, summary and integrations remain available.
-Bot-level writes fail before they change data. Use Project instructions and
-memory for local guidance. Select a model in the Session. Global settings
-and converted Projects' private storage keep their existing scope.
+Bot-level writes (including template updates) fail with `ErrCoordinatorReadOnly`
+before they change data, and the `bot_list` tool hides read-only shared
+Coordinators while `GET /api/bots`, `bot_get`, and Project routing keep their
+normal behavior. Use Project instructions and memory for local guidance. Select
+a model in the Session. Global settings and converted Projects' private storage
+keep their existing scope.
 
 Use `GET /api/projects` to list Projects. Use `GET` or `PATCH` on
 `/api/projects/{projectId}` to read or change a Project. A rename preserves
@@ -195,10 +198,23 @@ without truncation.
 
 Each Bot has one `instructions` text shared by all of its Sessions (Main,
 normal, children, Task delivery, and Automation). New Bots start with empty
-instructions unless the caller supplies them. Dreams use only the privacy and
-language rules in `instructions`. Omitting `instructions` on update preserves
-its value. An empty string clears it. `bot_list` shows only the first line of
-`instructions`. Use `bot_get` for the full text.
+instructions unless the caller supplies them or selects an optional built-in
+versioned template (`GET /api/bot-templates`: `assistant`, `coder`,
+`researcher`) via `templateId` on `POST /api/bots` or `bot_create`. Creating
+from a template copies its text into `bots.instructions` and records
+`template_id`, `template_version`, and `template_hash`; runtime injects only
+`bots.instructions` once, and Dex never auto-creates Bots from templates.
+Ordinary edits and renames preserve the template link and report
+`templateCustomized: true` when saved instructions differ from the applied
+baseline. `PUT /api/bots/{botId}/template` supports `link` (never overwrites
+instructions), `unlink` (keeps instructions), and explicit `apply` (upgrade or
+restore default guarded by `templateId`, `expectedVersion`, and
+`expectedInstructionsHash`, returning `409` on concurrent edits). Bot-to-Project
+conversion copies `template_id`, `template_version`, and `template_hash` to
+`execution_profiles`. Dreams use only the privacy and language rules in
+`instructions`. Omitting `instructions` on update preserves its value. An empty
+string clears it. `bot_list` hides shared read-only Coordinators and shows only
+the first line of `instructions`. Use `bot_get` for the full text.
 
 The web UI edits all settings.
 [`settings.Service`](../../internal/settings/settings.go) owns providers, model

@@ -69,6 +69,14 @@ export type WorkdirFormProps =
       providerId: string;
       projectWorkdir?: Workdir;
       locked?: boolean;
+    })
+  | (WorkdirBaseProps & {
+      mode: "task";
+      botId: string;
+      providerId?: string;
+      projectWorkdir?: Workdir;
+      locked?: boolean;
+      clearable?: boolean;
     });
 
 export function resolveWorkdirSubmit(
@@ -82,6 +90,7 @@ export function resolveWorkdirSubmit(
 function useWorkdirForm(props: WorkdirFormProps) {
   const { workdir, mode, mutationKey, onSave, onClose } = props;
   const isProject = mode === "project";
+  const isTask = mode === "task";
   const botId = isProject ? undefined : props.botId;
   const projectWorkdir = isProject ? undefined : props.projectWorkdir;
   const locked = isProject ? false : Boolean(props.locked);
@@ -123,7 +132,8 @@ function useWorkdirForm(props: WorkdirFormProps) {
   const choices = isProject
     ? list
     : list.filter(
-        (env) => mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
+        (env) =>
+          mode === "session" || isTask || (!env.default && (env.kind === "local" || env.kind === "ssh")),
       );
 
   const unavailable = hasRunner && (!target || target.status !== "available");
@@ -131,7 +141,13 @@ function useWorkdirForm(props: WorkdirFormProps) {
   const busy = save.isPending;
 
   const title =
-    mode === "project" ? "Project location" : mode === "session" ? "Session location" : "Automation location";
+    mode === "project"
+      ? "Project location"
+      : mode === "session"
+        ? "Session location"
+        : isTask
+          ? "Task working environment"
+          : "Automation location";
 
   const runnerField = (
     <div className="space-y-1.5">
@@ -142,7 +158,9 @@ function useWorkdirForm(props: WorkdirFormProps) {
         <>
           <p className="truncate text-sm">{runnerName(effective, list)}</p>
           <p className="text-xs text-muted-foreground">
-            The Runner is locked after a session starts or is forked.
+            {isTask
+              ? "Stop delivery before changing the Task Runner."
+              : "The Runner is locked after a session starts or is forked."}
           </p>
         </>
       ) : (
@@ -157,7 +175,7 @@ function useWorkdirForm(props: WorkdirFormProps) {
             <option value="">No default</option>
           ) : (
             <option value="" disabled={list.find((env) => env.id === own)?.status !== "available"}>
-              Use default ({runnerName(own, list)})
+              {isTask ? "Pin default" : "Use default"} ({runnerName(own, list)})
             </option>
           )}
           {runnerId && !choices.some((env) => env.id === runnerId) ? (
@@ -256,10 +274,26 @@ function useWorkdirForm(props: WorkdirFormProps) {
       <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
         Cancel
       </Button>
+      {isTask && props.clearable && (workdir.runnerId || workdir.path) ? (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => save.mutate({ runnerId: "", path: "" })}
+        >
+          Clear pin
+        </Button>
+      ) : null}
       <Button
         type="button"
         disabled={busy || !runnersLoaded || unavailable}
-        onClick={() => save.mutate(resolveWorkdirSubmit(mode, runnerId, path))}
+        onClick={() =>
+          save.mutate(
+            isTask
+              ? { runnerId: effective, path: preview.trim() }
+              : resolveWorkdirSubmit(mode, runnerId, path),
+          )
+        }
       >
         {busy ? "Saving…" : "Apply"}
       </Button>

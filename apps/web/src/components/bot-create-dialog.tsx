@@ -5,6 +5,7 @@ import {
   createBotMutation,
   getBotOptions,
   listBotsQueryKey,
+  listBotTemplatesOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
@@ -14,7 +15,16 @@ import { Field, Input } from "./form";
 import { Button } from "./ui/button";
 import { Failure, Loading } from "./feedback";
 import { ModelPicker } from "./model-picker";
-import type { Bot, Model } from "../api/generated/types.gen";
+import { TemplatePicker } from "./bot-template";
+import type { Bot, BotTemplate, Model } from "../api/generated/types.gen";
+
+export function templateNameAfterSelection(
+  currentName: string,
+  manuallyEdited: boolean,
+  template: BotTemplate | undefined,
+): string {
+  return manuallyEdited ? currentName : (template?.name ?? "");
+}
 
 export function BotCreateDialog({ onClose }: { onClose: () => void }) {
   // The loading placeholder and form use different overlays.
@@ -25,13 +35,18 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
   const finalFocus = () => (opener?.isConnected ? opener : true);
 
   // A new bot starts with a copy of the default bot's model and fallback.
-  const template = useQuery(getBotOptions({ path: { botId: "default" } }));
+  const defaultBot = useQuery(getBotOptions({ path: { botId: "default" } }));
   const models = useQuery(listModelsOptions());
+  const templates = useQuery(listBotTemplatesOptions());
 
-  return template.data ? (
+  return defaultBot.data ? (
     <CreateForm
-      defaults={template.data}
+      defaults={defaultBot.data}
       models={models.data?.models}
+      templates={templates.data?.templates ?? []}
+      templatesPending={templates.isPending}
+      templatesError={templates.error}
+      retryTemplates={() => void templates.refetch()}
       onClose={onClose}
       finalFocus={finalFocus}
     />
@@ -42,7 +57,7 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
       finalFocus={finalFocus}
       footer={<Button onClick={onClose}>Cancel</Button>}
     >
-      {template.error ? <Failure error={template.error} /> : <Loading rows={2} />}
+      {defaultBot.error ? <Failure error={defaultBot.error} /> : <Loading rows={2} />}
     </AdaptiveOverlay>
   );
 }
@@ -50,15 +65,25 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
 function CreateForm({
   defaults,
   models,
+  templates,
+  templatesPending,
+  templatesError,
+  retryTemplates,
   onClose,
   finalFocus,
 }: {
   defaults: Bot;
   models: Model[] | undefined;
+  templates: BotTemplate[];
+  templatesPending: boolean;
+  templatesError: unknown;
+  retryTemplates: () => void;
   onClose: () => void;
   finalFocus: () => HTMLElement | true;
 }) {
   const [name, setName] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [templateId, setTemplateId] = useState("");
 
   const [model, setModel] = useState({
     provider: defaults.provider,
@@ -95,6 +120,17 @@ function CreateForm({
     fallbackName ??
     (fallback.modelId ? findModel(fallback.provider, fallback.modelId, models).label : "None");
 
+  function selectTemplate(nextId: string) {
+    setTemplateId(nextId);
+    setName((current) =>
+      templateNameAfterSelection(
+        current,
+        nameEdited,
+        templates.find((template) => template.id === nextId),
+      ),
+    );
+  }
+
   return (
     <AdaptiveOverlay
       title="Create bot"
@@ -108,7 +144,6 @@ function CreateForm({
           </Button>
           <Button
             type="submit"
-
             form="create-bot"
             disabled={!trimmed || Array.from(trimmed).length > 40 || create.isPending}
           >
@@ -132,18 +167,35 @@ function CreateForm({
                 thinkingLevel: model.thinkingLevel,
                 fallbackProvider: fallback.provider,
                 fallbackModelId: fallback.modelId,
+                templateId: templateId || undefined,
               },
             });
         }}
       >
-        <Field label="Name">
-          {({ id }) => (
+        <TemplatePicker
+          templates={templates}
+          value={templateId}
+          onChange={selectTemplate}
+          disabled={create.isPending}
+          pending={templatesPending}
+          error={templatesError}
+          retry={retryTemplates}
+        />
+        <Field
+          label="Name"
+          hint={templateId && !nameEdited ? "Filled from the template. You can edit it." : undefined}
+        >
+          {({ id, describedBy }) => (
             <Input
               id={id}
+              aria-describedby={describedBy}
               autoFocus
               required
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setNameEdited(true);
+                setName(event.target.value);
+              }}
             />
           )}
         </Field>

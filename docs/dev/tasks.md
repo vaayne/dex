@@ -147,13 +147,56 @@ browser for this Task and entry. A new review has a different key. Review
 data does not add a channel notification or an external action handler.
 
 **Stop delivery** returns the Task to **Ready**. Starting it again reuses
-the Assignee Bot's earliest linked top-level Session, by link time then
-Session ID, with its conversation, model, working directory, and Runner settings.
-Reassigning an active Task reuses the new Assignee Bot's linked Session or
-creates one on its first assignment. Historical links remain. Source runner
-and working directory defaults apply only when creating a Session. Dex
+the Assignee Bot's earliest reusable linked top-level Session (by link time
+then Session ID) that matches the Task's pinned Runner and working directory,
+preserving its conversation, model, and execution history. If the matching
+Session has a different directory and is idle, Dex syncs its directory to the
+Task; busy Sessions or Sessions on a different Runner are skipped and Dex opens
+a new delivery Session on the Task's pinned environment. Reassigning an active
+Task keeps the Task's pinned Runner and working directory and reuses a matching
+Session of the new Assignee Bot or creates one. Historical links remain. Dex
 rejects late writes from the previous generation. Check the outcome of any
 external action before you repeat it.
+
+### Task working environment
+
+Each Task stores a pinned working environment (`runner_id` and `cwd`) on the
+Task itself.
+
+- **Initial pinning**: `POST /api/tasks` and `task_new` accept an optional
+  validated `workdir` (`runnerId` and `path`). When omitted, the first delivery
+  pins the environment from the earliest linked delivery Session with history
+  or a saved location, else the current Project default `workdir`, else the
+  non-project grant selection, else Local (`runnerId: "local"`, `path: ""`).
+  Changing the Project default later does not change already-pinned Tasks.
+  Non-code Tasks do not require a Git repository or worktree.
+- **Automatic inheritance and isolation**: Child Sessions created with
+  `session_new` during active Task delivery inherit the Task's pinned Runner
+  and directory automatically (`workdir_explicit = 0`) without relying on the
+  model to pass `cwd`, across Bots and Projects. Passing an explicit `cwd` or
+  `runnerId` on `session_new`, or updating a child's directory, marks only that
+  child as explicit (`workdir_explicit = 1`) and never mutates the Task
+  directory. Cross-machine children and forks never carry over a directory from
+  another Runner.
+- **Directory validation and stale child guard**: Before Native Submit, Native
+  Continue, and cross-machine CLI dispatch, Dex verifies that a non-empty
+  working directory still exists on its Runner while preserving offline Runner
+  reconnection classification. If an active Task's working environment changes,
+  continuing an older inherited child (`workdir_explicit = 0`) is rejected at
+  `session_send`, `session_fork`, Web/channel direct input, and Continue instead
+  of silently falling back to an older repository.
+- **Centralized updates and concurrency checks**: `Ledger.SetWorkdir` is the
+  single writer for Task working environments across `PATCH /api/tasks/{taskKey}`,
+  `task_update`, and Session workdir endpoints targeting the active responsible
+  Session. Requests must not combine `workdir` with `status`, `assigneeBotId`,
+  or `deliveryAction`. Updates validate the Runner and directory online before
+  the writer lock, reject closed Tasks, reject Runner changes on an active
+  delivery, and block mutations whenever live work remains across `in_progress`
+  or `in_review` (decisions, workers, queued inputs, processes, pending chat,
+  or pending stop). Only the Owner, Task Owner Main, or the current bound
+  responsible delivery Session (excluding its own current run inputs) can update
+  the Task directory; children, managed forks, and unrelated Bots receive
+  `ErrForbidden`.
 
 ## Timeline messages and answers
 
