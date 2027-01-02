@@ -49,7 +49,11 @@ export function QuickAskPage() {
     [bots.data?.bots],
   );
 
-  const [selectedBot, setSelectedBot] = useState("default");
+  const [selectedBot, setSelectedBot] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("bot");
+
+    return requested && /^[\w-]+$/.test(requested) ? requested : "default";
+  });
 
   const activeBotId = availableBots.some((bot) => bot.id === selectedBot)
     ? selectedBot

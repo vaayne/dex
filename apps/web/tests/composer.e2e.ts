@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { chromium, type Page } from "playwright-core";
+import { z } from "zod";
 import { createClient } from "../src/api/generated/client";
 import {
   createBot,
@@ -95,7 +96,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const dialog = page.getByRole("dialog", { name: "Session location", exact: true });
       const toggle = button("Session settings");
       const settings = [model, location];
-      const compact = width <= 520;
+      const compact = width < 1024;
       const desktop = button("Remote desktop: Local");
       await desktop.waitFor();
       // In a browser the entry opens the Viewer tab directly and closes the
@@ -287,17 +288,24 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       await desktop.click();
       const aside = page.locator('aside[aria-label="Remote desktop of Local"]');
       await aside.waitFor();
-      const asideBox = (await aside.boundingBox())!;
+      const desktopView = aside.locator("section.desktop-view");
+      const asideBox = (await (compact ? desktopView : aside).boundingBox())!;
       const chatBox = (await textbox.boundingBox())!;
 
       if (compact) {
-        expect(asideBox.y + asideBox.height).toBeLessThanOrEqual(chatBox.y);
+        // Below lg, Remote desktop opens in full-screen overlay layout over the chat.
         expect(asideBox.width).toBeGreaterThanOrEqual(width - 1);
+        expect(asideBox.height).toBeGreaterThanOrEqual(height - 1);
       } else {
         expect(asideBox.x).toBeGreaterThanOrEqual(chatBox.x + chatBox.width - 1);
       }
 
-      await desktop.click();
+      if (compact) {
+        await aside.getByRole("button", { name: "Close desktop", exact: true }).click();
+      } else {
+        await desktop.click();
+      }
+
       await aside.waitFor({ state: "hidden" });
     }
 
@@ -1155,4 +1163,138 @@ test("model, session location, and context popovers align above and match compos
     await expect(panel).toHaveCount(0);
   }
   /* eslint-enable no-await-in-loop */
+});
+
+test("narrow expanded composer keeps long model, workdir, and 91% context compact with zero void", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+  const providerId = `composer-long-${Date.now()}`;
+  const longModel = "GPT-6.3-Astra-Reasoning-Preview";
+  const cwd = await mkdtemp(join(tmpdir(), "dex-"));
+  let providerSaved = false;
+
+  try {
+    await setProvider({
+      client,
+      path: { providerId },
+      body: { name: "Long Model Provider", api: "oar", args: "demo", models: [longModel] },
+      throwOnError: true,
+    });
+    providerSaved = true;
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name: "Composer 440", provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+    const path = { botId: bot.id, sessionId: session.id };
+    await setSessionWorkdir({ client, path, body: { cwd }, throwOnError: true });
+    await patchSessionSettings({
+      client,
+      path,
+      body: { provider: providerId, modelId: longModel },
+      throwOnError: true,
+    });
+
+    const url = `${origin}/b/${bot.id}/s/${session.id}`;
+    const chromiumBrowser = await chromium.launch();
+
+    try {
+      const widths = [320, 390, 440, 511, 512, 1440];
+
+      /* eslint-disable no-await-in-loop -- Measure each viewport sequentially. */
+      for (const width of widths) {
+        const touch = width < 512;
+
+        const page = await chromiumBrowser.newPage({
+          viewport: { width, height: 844 },
+          hasTouch: touch,
+          isMobile: width <= 440,
+        });
+
+        await page.route(`**/api/bots/${bot.id}/sessions/${session.id}`, async (route) => {
+          const response = await route.fetch();
+          const parsed = z.record(z.string(), z.unknown()).safeParse(await response.json());
+
+          if (parsed.success) {
+            // Seed a realistic 91% context window reading (182k / 200k) on the session detail response.
+            await route.fulfill({
+              response,
+              json: { ...parsed.data, cliUsage: { used: 182000, size: 200000 } },
+            });
+
+            return;
+          }
+
+          await route.fulfill({ response });
+        });
+
+        await page.goto(url);
+        const textbox = page.getByRole("textbox", { name: "Message Composer 440", exact: true });
+        await textbox.waitFor();
+        const card = page.locator("[data-composer-form]");
+        const toggle = page.getByRole("button", { name: "Session settings", exact: true });
+        const model = page.getByRole("button", { name: "Set model", exact: true });
+        const location = page.getByRole("button", { name: "Session location", exact: true });
+        const attach = page.getByRole("button", { name: "Attach files", exact: true });
+        const contextRing = page.getByRole("button", { name: "Context usage: 91%", exact: true });
+        const send = page.getByRole("button", { name: "Send message", exact: true });
+
+        const collapsedHeight = (await card.boundingBox())!.height;
+        const toggleVisible = await toggle.isVisible();
+
+        if (toggleVisible) {
+          expect(collapsedHeight, `collapsed height at ${width}px`).toBeLessThanOrEqual(60);
+          await toggle.click();
+          expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+        }
+
+        await contextRing.waitFor();
+        const expandedHeight = (await card.boundingBox())!.height;
+        const modelBox = (await model.boundingBox())!;
+        const locationBox = (await location.boundingBox())!;
+        const attachBox = (await attach.boundingBox())!;
+        const contextBox = (await contextRing.boundingBox())!;
+        const sendBox = (await send.boundingBox())!;
+
+        // Model and Location share one horizontal strip with no orphan wrapping row.
+        expect(
+          Math.abs(modelBox.y + modelBox.height / 2 - (locationBox.y + locationBox.height / 2)),
+          `model/location center alignment at ${width}px`,
+        ).toBeLessThanOrEqual(8);
+        expect(
+          Math.abs(attachBox.y + attachBox.height / 2 - (sendBox.y + sendBox.height / 2)),
+          `primary row alignment at ${width}px`,
+        ).toBeLessThanOrEqual(8);
+        expect(
+          Math.abs(contextBox.y + contextBox.height / 2 - (sendBox.y + sendBox.height / 2)),
+          `context ring alignment at ${width}px`,
+        ).toBeLessThanOrEqual(8);
+
+        if (toggleVisible) {
+          // Ensure narrow expanded composer stays compact (3 rows, no giant middle void).
+          expect(expandedHeight, `expanded height at ${width}px`).toBeLessThanOrEqual(170);
+          expect(locationBox.x).toBeGreaterThanOrEqual(modelBox.x + modelBox.width - 2);
+        }
+
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await page.close();
+      }
+      /* eslint-enable no-await-in-loop */
+    } finally {
+      await chromiumBrowser.close();
+    }
+  } finally {
+    await Promise.all([
+      providerSaved && deleteProvider({ client, path: { providerId }, throwOnError: true }),
+      rm(cwd, { recursive: true, force: true }),
+    ]);
+  }
 });

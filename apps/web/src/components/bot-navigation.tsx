@@ -129,7 +129,8 @@ export function SessionCreation({
         cancelLabel="Back"
         pending={createTaskItem.isPending}
         error={createTaskItem.error}
-        onClose={() => {
+        onClose={onClose}
+        onCancel={() => {
           createTaskItem.reset();
           setTask(false);
         }}

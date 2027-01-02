@@ -543,19 +543,19 @@ function BoardKpiCard({
     "flex min-h-11 min-w-0 flex-col justify-center gap-1 text-left transition-colors",
     compact ? "rounded-dex-row px-1 py-1.5" : "px-3.5 py-2.5",
     highlight && (compact ? "bg-orange-tint/15" : "border-orange/30 bg-orange-tint/15"),
-    onClick && "cursor-pointer hover:bg-accent/50",
   );
 
-  const body = onClick ? (
+  // Keep all 4 KPI cards as buttons on both desktop and mobile (disabled when count is 0)
+  // so touch targets and keyboard structure stay uniform across viewports.
+  const body = (
     <button
       type="button"
+      disabled={!onClick}
       onClick={onClick}
-      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-1 rounded-dex-row text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-h-11 w-full min-w-0 flex-col justify-center gap-1 rounded-dex-row text-left outline-none enabled:cursor-pointer enabled:hover:bg-accent/50 disabled:cursor-default focus-visible:ring-2 focus-visible:ring-ring"
     >
       {inner}
     </button>
-  ) : (
-    inner
   );
 
   if (compact) {

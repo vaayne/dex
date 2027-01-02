@@ -188,6 +188,7 @@ export function NewTaskDialog({
   error,
   finalFocus,
   onClose,
+  onCancel,
   onSubmit,
 }: {
   bots: Bot[];
@@ -200,6 +201,7 @@ export function NewTaskDialog({
   error: unknown;
   finalFocus?: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
+  onCancel?: () => void;
   onSubmit: (body: TaskCreate) => void;
 }) {
   const formId = useId();
@@ -217,7 +219,7 @@ export function NewTaskDialog({
       onClose={onClose}
       footer={
         <CreationActions>
-          <Button variant="secondary" disabled={pending} onClick={onClose}>
+          <Button variant="secondary" disabled={pending} onClick={onCancel ?? onClose}>
             {cancelLabel}
           </Button>
           <Button type="submit" form={formId} disabled={!canSubmit}>

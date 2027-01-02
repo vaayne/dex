@@ -184,14 +184,15 @@ test("phone task Back keeps the Board project, Bot and search", async ({ app, br
 
   await navigate("/board?project=" + project.id);
   const bot = screen.getByLabel("Filter Board by Bot");
-  await bot.selectOption({ value: "default" });
+  // Option 1: project tasks are owned by coordinator ("Project default"), while assignee stays auxiliary.
+  await bot.selectOption({ value: "coordinator" });
   const query = screen.getByLabel("Search tasks", { exact: true });
   await query.fill("probe");
   await expect.poll(async () => new URL(await browser.url()).searchParams.get("q")).toBe("probe");
   await screen.getByText("Filter probe", { exact: true }).tap();
   await expect(browser).toHaveURL("/board/" + task.key);
   await back();
-  await expect(bot).toHaveValue("default");
+  await expect(bot).toHaveValue("coordinator");
   await expect(query).toHaveValue("probe");
   await expect(screen.getByLabel("Filter by project")).toHaveValue(project.id);
 });
@@ -240,12 +241,12 @@ test("phone Projects stops restoring a clamped position after scrolling", async 
 
   const position = () =>
     browser.evaluate(
-      (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTop,
+      (selector) => document.querySelector(selector)?.closest(".overflow-y-auto")?.scrollTop,
       pane,
     );
 
   await browser.evaluate(
-    (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTo(0, 10000),
+    (selector) => document.querySelector(selector)?.closest(".overflow-y-auto")?.scrollTo(0, 10000),
     pane,
   );
   const landscape = await position();
@@ -268,14 +269,14 @@ test("phone Projects stops restoring a clamped position after scrolling", async 
   await expect
     .poll(() =>
       browser.evaluate((selector) => {
-        const scroller = document.querySelector(selector)!.parentElement!.parentElement!;
+        const scroller = document.querySelector(selector)!.closest(".overflow-y-auto")!;
 
         return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
       }, pane),
     )
     .toBeLessThanOrEqual(1);
   await browser.evaluate(
-    (selector) => document.querySelector(selector)?.parentElement?.parentElement?.scrollTo(0, 0),
+    (selector) => document.querySelector(selector)?.closest(".overflow-y-auto")?.scrollTo(0, 0),
     pane,
   );
   await expect.poll(position).toBe(0);
@@ -309,7 +310,8 @@ test("phone Board header Back preserves search text that looks like JSON", async
 
   await navigate("/board?project=" + project.id);
   const bot = screen.getByLabel("Filter Board by Bot");
-  await bot.selectOption({ value: "default" });
+  // Option 1: project tasks are owned by coordinator ("Project default").
+  await bot.selectOption({ value: "coordinator" });
   const query = screen.getByLabel("Search tasks", { exact: true });
 
   const checkBack = async (term: string) => {
@@ -320,7 +322,7 @@ test("phone Board header Back preserves search text that looks like JSON", async
     await expect(browser).toHaveURL("/board/" + task.key);
     await screen.getByRole("button", "Back to Board", { exact: true }).tap();
     await expect(query).toHaveValue(term);
-    await expect(bot).toHaveValue("default");
+    await expect(bot).toHaveValue("coordinator");
     await expect(screen.getByLabel("Filter by project")).toHaveValue(project.id);
     await expect(browser).toHaveURL(href);
     await screen.getByText(title, { exact: true }).waitFor();

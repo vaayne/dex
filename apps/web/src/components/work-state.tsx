@@ -59,6 +59,19 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;
 }
 
+function scrollAncestor(node: HTMLElement | null): HTMLElement | null {
+  let cursor = node?.parentElement ?? null;
+
+  while (cursor) {
+    const { overflowY } = getComputedStyle(cursor);
+
+    if (overflowY === "auto" || overflowY === "scroll") return cursor;
+    cursor = cursor.parentElement;
+  }
+
+  return null;
+}
+
 // Restore list scroll positions across navigation and resize transitions once content height settles.
 export function useListScroll(key?: string) {
   const positions = useContext(WorkContext)?.listScroll;
@@ -66,7 +79,7 @@ export function useListScroll(key?: string) {
 
   useLayoutEffect(() => {
     const list = content.current;
-    const pane = list?.parentElement;
+    const pane = scrollAncestor(list);
 
     if (!key || !positions || !pane || !list) return;
 
