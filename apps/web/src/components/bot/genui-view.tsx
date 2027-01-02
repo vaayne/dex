@@ -19,6 +19,7 @@ import {
 import { Check, CodeXml, Copy, Eye } from "lucide-react";
 import { z } from "zod";
 import { formatReplyPayload, parseGenUISpec, safeGenUIUrl } from "../../lib/genui/parse";
+import { handoffNativeArtifactLink, QuickAskHandoffContext } from "../../lib/native-host";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -85,6 +86,7 @@ export function GenUIView({
   className?: string;
 }) {
   const router = useRouter({ warn: false });
+  const quickAskHandoff = useContext(QuickAskHandoffContext);
   const [view, setView] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -201,14 +203,22 @@ export function GenUIView({
           return;
         }
 
-        if (target.internal && router) {
-          void router.navigate({ href: target.href });
+        if (target.internal) {
+          if (quickAskHandoff) {
+            if (!quickAskHandoff.openHref(target.href) && !handoffNativeArtifactLink(target.href)) {
+              window.open(target.href, "_blank", "noopener,noreferrer");
+            }
+          } else if (router) {
+            void router.navigate({ href: target.href });
+          } else {
+            window.open(target.href, "_blank", "noopener,noreferrer");
+          }
         } else {
           window.open(target.href, "_blank", "noopener,noreferrer");
         }
       },
     }),
-    [interactive, onReply, router, store, streaming],
+    [interactive, onReply, quickAskHandoff, router, store, streaming],
   );
 
   const runtime = useMemo(

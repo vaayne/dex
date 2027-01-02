@@ -1,13 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { dirname, extname, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { z } from "zod";
 import { createClient } from "../src/api/generated/client";
-import { createBot, listTasks } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  deleteArtifact,
+  getMainSession,
+  listTasks,
+  sendMessage,
+  setSessionSettings,
+} from "../src/api/generated/sdk.gen";
+import { publishArtifact, waitForArtifactTurn } from "./fixtures/artifact";
 
 const shellMessageSchema = z.object({
   op: z.string(),
@@ -162,6 +170,7 @@ test("shell.html renders connect, token sign-in, and switcher surfaces with zero
       );
     });
     await expect(browser.locator("#server-token")).toBeVisible();
+    await expect(browser.locator('label[for="server-token"]')).toBeVisible();
     await browser.locator("#server-token").fill("synthetic-token");
     await screen.getByRole("button", "Sign in", { exact: true }).click();
     // Clearing the token input immediately disables Sign in; avoid reading secure input values.
@@ -299,6 +308,146 @@ test("Quick Ask hands off internal welcome links without entering FullShell", as
   expect(
     parsed.some((item) => item.op === "openMain" && item.kind === "sessions" && item.botId === bot.id),
   ).toBe(true);
+});
+
+test("Quick Ask hands off HTML Artifact menu, download, standalone preview, and GenUI open_url without entering FullShell", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `QuickAskArtifact ${randomUUID().slice(0, 6)}`, provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const sessionPath = { botId: bot.id, sessionId: main.id };
+  const workspaceDir = join(dataDir, "agents", bot.id, "workspace");
+  const fileName = `qa-preview-${randomUUID().slice(0, 8)}.html`;
+  let artifactId = "";
+
+  const hostMsgSchema = z.object({
+    op: z.string(),
+    kind: z.string().optional(),
+    artifactId: z.string().optional(),
+    version: z.number().optional(),
+    taskKey: z.string().optional(),
+  });
+
+  try {
+    await mkdir(workspaceDir, { recursive: true });
+    await writeFile(join(workspaceDir, fileName), "<!doctype html><html><body><h1>QA</h1></body></html>");
+    const published = await publishArtifact(client, sessionPath, fileName);
+    artifactId = published.id;
+
+    await setSessionSettings({
+      client,
+      path: sessionPath,
+      body: { provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    const specLines = [
+      '{"op":"add","path":"/root","value":"card"}',
+      '{"op":"add","path":"/elements/card","value":{"type":"Card","props":{"title":"QA Handoff"},"children":["open"]}}',
+      '{"op":"add","path":"/elements/open","value":{"type":"Button","props":{"label":"Open T-355","variant":"primary"},"on":{"press":{"action":"open_url","params":{"url":"/board/T-355"}}}}}',
+    ];
+
+    await sendMessage({
+      client,
+      path: sessionPath,
+      body: {
+        id: randomUUID(),
+        text: `Here is the handoff card:\n\n\`\`\`spec\n${specLines.join("\n")}\n\`\`\``,
+      },
+      throwOnError: true,
+    });
+    await waitForArtifactTurn(client, sessionPath);
+
+    await browser.addInitScript(() => {
+      const sent: unknown[] = [];
+
+      Object.defineProperty(navigator, "userAgent", {
+        value: `${navigator.userAgent} DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1`,
+        configurable: true,
+      });
+
+      Object.assign(window, {
+        // eslint-disable-next-line no-underscore-dangle
+        __dexHostToken: "e2e-qa-token",
+        dexHost: {
+          postMessage(_token: string, raw: string) {
+            sent.push(JSON.parse(raw));
+            sessionStorage.setItem("dexQuickAskSent", JSON.stringify(sent));
+          },
+        },
+      });
+    });
+
+    await browser.setViewport({ width: 520, height: 480 });
+    await app.open(`/quick-ask?bot=${bot.id}`);
+
+    const artifactCard = screen.getByRole("region", `Artifact: ${published.name}`, { exact: true });
+    await expect(artifactCard).toBeVisible();
+    const genuiButton = screen.getByRole("button", "Open T-355", { exact: true });
+    await expect(genuiButton).toBeVisible();
+
+    const readMessages = async () => {
+      const raw = await browser.evaluate(() => sessionStorage.getItem("dexQuickAskSent") ?? "[]");
+
+      return z.array(hostMsgSchema).parse(JSON.parse(raw));
+    };
+
+    // HTML Artifact menu "Open in Artifacts" delegates via openMain without leaving /quick-ask.
+    await artifactCard.getByRole("button", "Artifact actions").click();
+    await screen.getByRole("menuitem", "Open in Artifacts").click();
+    expect(new URL(await browser.url()).pathname).toBe("/quick-ask");
+    await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
+    let sent = await readMessages();
+    expect(
+      sent.filter(
+        (m) => m.op === "openMain" && m.kind === "artifact" && m.artifactId === artifactId && m.version === 1,
+      ),
+    ).toHaveLength(1);
+
+    // Artifact Download delegates via saveArtifact with the fixed Version.
+    await artifactCard.getByRole("link", "Download", { exact: true }).click();
+    expect(new URL(await browser.url()).pathname).toBe("/quick-ask");
+    sent = await readMessages();
+    expect(
+      sent.filter((m) => m.op === "saveArtifact" && m.artifactId === artifactId && m.version === 1),
+    ).toHaveLength(1);
+
+    // Standalone preview delegates via previewArtifact with the fixed Version.
+    await artifactCard.getByRole("button", "Artifact actions").click();
+    await screen.getByRole("menuitem", "Open standalone preview").click();
+    expect(new URL(await browser.url()).pathname).toBe("/quick-ask");
+    sent = await readMessages();
+    expect(
+      sent.filter((m) => m.op === "previewArtifact" && m.artifactId === artifactId && m.version === 1),
+    ).toHaveLength(1);
+
+    // GenUI open_url delegates internal routes via openMain without leaving /quick-ask.
+    await genuiButton.click();
+    expect(new URL(await browser.url()).pathname).toBe("/quick-ask");
+    await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
+    sent = await readMessages();
+    expect(
+      sent.filter((m) => m.op === "openMain" && m.kind === "task" && m.taskKey === "T-355"),
+    ).toHaveLength(1);
+  } finally {
+    await rm(join(workspaceDir, fileName), { force: true });
+
+    if (artifactId) {
+      await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+    }
+  }
 });
 
 test("Board rail NewTaskDialog locks Escape and Back while saving", async ({ app, browser, screen }) => {

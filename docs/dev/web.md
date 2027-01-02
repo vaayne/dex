@@ -118,8 +118,8 @@ rail is not docked.
 The server returns the Chat rail list from `GET /api/work/sessions` using a
 flat pre-order `WorkBranch.children` array for wire compatibility. The Web
 client reconstructs the full multi-level tree (`Task → Delivery → Child →
-Grandchild`, `Standalone → Child → Grandchild`, including cross-Bot chains) in
-O(K) per branch via `session.parentId`. Each level expands/collapses
+Grandchild`, `Standalone → Child → Grandchild`, including cross-Bot chains) per
+branch via `session.parentId` with an ancestor-chain cycle guard. Each level expands/collapses
 independently, visual indentation caps at depth 3 (with `↳` markers beyond),
 search keeps matching ancestors expanded, and collapsed rows surface descendant
 counts plus unread/needs/running indicators. Both the right Board rail and the

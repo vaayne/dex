@@ -82,12 +82,18 @@ func openMainDestination(msg hostMessage) (string, *sessionDraftEvent, bool) {
 	}
 }
 
+type quickAskHandlers struct {
+	showWindow      func()
+	openMainTarget  func(mountID uint64, route string, draft *sessionDraftEvent)
+	saveArtifact    func(mountID uint64, msg hostMessage)
+	previewArtifact func(mountID uint64, artifactID string, version int)
+}
+
 func openQuickAsk(
 	cx *core.Scope,
 	workspace func() quickAskWorkspace,
 	appearance *core.Signal[core.Appearance],
-	showWindow func(),
-	openMainTarget func(mountID uint64, route string, draft *sessionDraftEvent),
+	handlers quickAskHandlers,
 ) *desktop.Window {
 	return desktop.OpenPanel(cx, desktop.PanelOptions{Width: 520, Height: 480, HideOnBlur: true}, func(panelCX *core.Scope) core.Node {
 		w := panelCX.CurrentWindow()
@@ -98,7 +104,9 @@ func openQuickAsk(
 			w.Hide()
 		})
 		openMainOnly := func() {
-			showWindow()
+			if handlers.showWindow != nil {
+				handlers.showWindow()
+			}
 			w.Hide()
 		}
 		return core.View{
@@ -207,9 +215,33 @@ func openQuickAsk(
 							hide()
 						case "openMain":
 							if route, draft, ok := openMainDestination(msg); ok {
-								showWindow()
+								if handlers.showWindow != nil {
+									handlers.showWindow()
+								}
 								hide()
-								openMainTarget(mountID, route, draft)
+								if handlers.openMainTarget != nil {
+									handlers.openMainTarget(mountID, route, draft)
+								}
+							}
+						case "saveArtifact":
+							if ready.GetUntracked() && (validArtifactVersion(msg.ArtifactID, msg.Version) || (notificationSegment(msg.BotID) && validArtifactName(msg.Name))) {
+								if handlers.saveArtifact != nil {
+									if handlers.showWindow != nil {
+										handlers.showWindow()
+									}
+									hide()
+									handlers.saveArtifact(mountID, msg)
+								}
+							}
+						case "previewArtifact":
+							if ready.GetUntracked() && validArtifactVersion(msg.ArtifactID, msg.Version) {
+								if handlers.previewArtifact != nil {
+									if handlers.showWindow != nil {
+										handlers.showWindow()
+									}
+									hide()
+									handlers.previewArtifact(mountID, msg.ArtifactID, msg.Version)
+								}
 							}
 						case "appearance":
 							// Appearance is owned by the main workspace window.

@@ -217,6 +217,7 @@ export type QuickAskHandoff = {
   openRunners: () => void;
   openBotSettings: (botId: string, section?: "channels") => void;
   openSessions: (botId: string) => void;
+  openHref: (rawHref: string) => boolean;
 };
 
 export const QuickAskHandoffContext = createContext<QuickAskHandoff | null>(null);

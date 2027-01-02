@@ -39,7 +39,11 @@ function QuickAskBody({ botId, visible }: { botId: string; visible: boolean }) {
   return <MainTimeline settings={settings.data} visible={visible} mode="quick-ask" />;
 }
 
-function handoffInternalHref(rawHref: string, handoff: QuickAskHandoff, activeBotId: string): boolean {
+function handoffInternalHref(
+  rawHref: string,
+  handoff: Omit<QuickAskHandoff, "openHref">,
+  activeBotId: string,
+): boolean {
   let url: URL;
 
   try {
@@ -162,8 +166,8 @@ export function QuickAskPage() {
     activeBotRef.current = activeBotId;
   }, [activeBotId]);
 
-  const handoff = useMemo<QuickAskHandoff>(
-    () => ({
+  const handoff = useMemo<QuickAskHandoff>(() => {
+    const base: Omit<QuickAskHandoff, "openHref"> = {
       openBot: (botId) => postNativeHost({ op: "openMain", kind: "bot", botId }),
       openSession: (botId, sessionId, draft) =>
         postNativeHost({ op: "openMain", kind: "session", botId, sessionId, draft }),
@@ -176,9 +180,13 @@ export function QuickAskPage() {
       openBotSettings: (botId, section) =>
         postNativeHost({ op: "openMain", kind: "bot-settings", botId, section }),
       openSessions: (botId) => postNativeHost({ op: "openMain", kind: "sessions", botId }),
-    }),
-    [],
-  );
+    };
+
+    return {
+      ...base,
+      openHref: (rawHref) => handoffInternalHref(rawHref, base, activeBotRef.current),
+    };
+  }, []);
 
   useEffect(() => {
     if (!thinShell) return;

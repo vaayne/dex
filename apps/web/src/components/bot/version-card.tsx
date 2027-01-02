@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
 import { listArtifactVersionsOptions } from "../../api/generated/@tanstack/react-query.gen";
-import { ArtifactPreviewVisibility } from "../../lib/native-host";
+import { ArtifactPreviewVisibility, QuickAskHandoffContext } from "../../lib/native-host";
 import type { VersionRef } from "../../lib/tools";
 import { cn } from "../../lib/utils";
 import { ArtifactDownload, ArtifactMenu, ArtifactToolbar, HtmlArtifactFrame } from "../artifact-preview";
@@ -22,6 +22,7 @@ export function VersionCard({
   allowHtmlPreview?: boolean;
 }) {
   const previewVisible = useContext(ArtifactPreviewVisibility) && allowHtmlPreview;
+  const quickAskHandoff = useContext(QuickAskHandoffContext);
 
   const metadata = useQuery({
     ...listArtifactVersionsOptions({ path: { artifactId: version.id } }),
@@ -82,7 +83,12 @@ export function VersionCard({
 
   const menu = html ? (
     <>
-      <DropdownMenuItem onClick={() => void navigate(target)}>
+      <DropdownMenuItem
+        onClick={() => {
+          if (quickAskHandoff) quickAskHandoff.openArtifact(version.id, version.version);
+          else void navigate(target);
+        }}
+      >
         <FolderOpen aria-hidden />
         Open in Artifacts
       </DropdownMenuItem>

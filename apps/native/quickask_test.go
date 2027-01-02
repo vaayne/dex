@@ -79,6 +79,13 @@ func TestQuickAskWebViewHandshakeLifecycleAndHandoff(t *testing.T) {
 	var handoffRoute string
 	var handoffDraft string
 	var handoffMount uint64
+	var savedArtifacts []hostMessage
+	var savedMounts []uint64
+	var previewedArtifacts []struct {
+		mountID    uint64
+		artifactID string
+		version    int
+	}
 	var curState *core.Signal[quickAskWorkspace]
 	var panel *desktop.Window
 
@@ -92,12 +99,26 @@ func TestQuickAskWebViewHandshakeLifecycleAndHandoff(t *testing.T) {
 			},
 		}, nil)
 		appearance := core.NewSignal(cx, core.AppearanceSystem)
-		panel = openQuickAsk(cx, curState.Get, appearance, func() {}, func(m uint64, route string, draft *sessionDraftEvent) {
-			handoffMount = m
-			handoffRoute = route
-			if draft != nil {
-				handoffDraft = draft.Draft
-			}
+		panel = openQuickAsk(cx, curState.Get, appearance, quickAskHandlers{
+			showWindow: func() {},
+			openMainTarget: func(m uint64, route string, draft *sessionDraftEvent) {
+				handoffMount = m
+				handoffRoute = route
+				if draft != nil {
+					handoffDraft = draft.Draft
+				}
+			},
+			saveArtifact: func(m uint64, msg hostMessage) {
+				savedMounts = append(savedMounts, m)
+				savedArtifacts = append(savedArtifacts, msg)
+			},
+			previewArtifact: func(m uint64, artifactID string, version int) {
+				previewedArtifacts = append(previewedArtifacts, struct {
+					mountID    uint64
+					artifactID string
+					version    int
+				}{mountID: m, artifactID: artifactID, version: version})
+			},
 		})
 		return core.View{}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
@@ -116,6 +137,11 @@ func TestQuickAskWebViewHandshakeLifecycleAndHandoff(t *testing.T) {
 		t.Fatalf("unexpected Quick Ask config: %+v", cfg)
 	}
 
+	const validArtifactID = "01900000-0000-7000-8000-000000000001"
+	// Artifact actions arriving before quick-ask ready must be ignored.
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"saveArtifact","artifactId":"`+validArtifactID+`","version":1}`)
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"previewArtifact","artifactId":"`+validArtifactID+`","version":1}`)
+
 	// Plain workspace ready (older server) must trigger quick-ask-incompatible.
 	view.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":false}`)
 	view.WaitFor("id:quick-ask-incompatible-shell", 5*time.Second)
@@ -124,11 +150,38 @@ func TestQuickAskWebViewHandshakeLifecycleAndHandoff(t *testing.T) {
 	view.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":false,"surface":"quick-ask"}`)
 	view.WaitForGone("id:quick-ask-incompatible-shell", 5*time.Second)
 
+	if len(savedArtifacts) != 0 || len(previewedArtifacts) != 0 {
+		t.Fatalf("artifact actions fired before ready: save=%d preview=%d", len(savedArtifacts), len(previewedArtifacts))
+	}
+
+	// Valid fixed-version and legacy saveArtifact plus valid previewArtifact delegate with mountID.
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"saveArtifact","artifactId":"`+validArtifactID+`","version":2}`)
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"saveArtifact","botId":"coder","name":"report.pdf"}`)
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"previewArtifact","artifactId":"`+validArtifactID+`","version":3}`)
+	// Invalid payloads must be rejected.
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"saveArtifact","artifactId":"bad","version":0}`)
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"saveArtifact","botId":"coder","name":"../escape"}`)
+	view.Emit("id:dex-workspace", "hostMessage", `{"op":"previewArtifact","artifactId":"bad","version":1}`)
+
+	view.WaitUntil(5*time.Second, func() bool { return len(savedArtifacts) == 2 && len(previewedArtifacts) == 1 })
+	if savedMounts[0] != 1 || savedArtifacts[0].ArtifactID != validArtifactID || savedArtifacts[0].Version != 2 {
+		t.Fatalf("unexpected version saveArtifact: mount=%d msg=%+v", savedMounts[0], savedArtifacts[0])
+	}
+	if savedMounts[1] != 1 || savedArtifacts[1].BotID != "coder" || savedArtifacts[1].Name != "report.pdf" {
+		t.Fatalf("unexpected legacy saveArtifact: mount=%d msg=%+v", savedMounts[1], savedArtifacts[1])
+	}
+	if previewedArtifacts[0].mountID != 1 || previewedArtifacts[0].artifactID != validArtifactID || previewedArtifacts[0].version != 3 {
+		t.Fatalf("unexpected previewArtifact: %+v", previewedArtifacts[0])
+	}
+
 	// Structured openMain handoff delivers route + one-shot draft.
 	view.Emit("id:dex-workspace", "hostMessage", `{"op":"openMain","kind":"session","botId":"default","sessionId":7,"draft":"Fork text"}`)
 	view.WaitUntil(5*time.Second, func() bool { return handoffRoute == "/b/default/s/7" })
 	if handoffMount != 1 || handoffDraft != "Fork text" {
 		t.Fatalf("handoff = (mount=%d route=%q draft=%q)", handoffMount, handoffRoute, handoffDraft)
+	}
+	if len(savedArtifacts) != 2 || len(previewedArtifacts) != 1 {
+		t.Fatalf("invalid artifact payloads were accepted: save=%d preview=%d", len(savedArtifacts), len(previewedArtifacts))
 	}
 
 	// Hiding keeps the WebView mounted (preserves drafts) and sends visible=false.

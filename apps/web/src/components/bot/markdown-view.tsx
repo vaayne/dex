@@ -154,7 +154,8 @@ const markdown: Components = {
           if (!router || event.button !== 0 || !/^\/(?![/\\]|api\/|mcp\/)/.test(href)) return;
           event.preventDefault();
 
-          if (!quickAskHandoff) void router.navigate({ href });
+          if (quickAskHandoff) quickAskHandoff.openHref(href);
+          else void router.navigate({ href });
         }}
       >
         <LinkedImage.Provider value>{children}</LinkedImage.Provider>

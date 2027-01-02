@@ -63,10 +63,10 @@ export function AccessTokenField({
   required?: boolean;
 }) {
   return (
-    <Field label="Access token" hint={hint} error={error}>
+    <Field id={id} label="Access token" hint={hint} error={error}>
       {({ id: fieldId, describedBy, invalid }) => (
         <Input
-          id={id ?? fieldId}
+          id={fieldId}
           data-testid={inputTestId}
           aria-label="Access token"
           aria-describedby={describedBy}

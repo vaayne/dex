@@ -340,12 +340,12 @@ func root(cx *core.Scope) core.Node {
 							draft.Set(target)
 						}
 						canReturn.Set(false)
-						switcherBusy.Set(false)
 						switcherOffline.Set(false)
 						if requestedSettings {
 							requestedSettings = false
 							switcherOpen.Set(false)
 							addingServer.Set(false)
+							switcherBusy.Set(false)
 							phase.Set(editAddress)
 							return
 						}
@@ -358,6 +358,8 @@ func root(cx *core.Scope) core.Node {
 							clearTokenInput()
 							switcherOpen.Set(false)
 							addingServer.Set(false)
+							switcherBusy.Set(false)
+							switcherClearing.Set(false)
 							nextMount(client)
 							phase.Set(online)
 						}
@@ -365,7 +367,9 @@ func root(cx *core.Scope) core.Node {
 						// offline recovery, and editing the address to reach a different origin/port.
 						if android && lastSharedOrigin != "" && lastSharedOrigin != target {
 							oldOrigin := lastSharedOrigin
-							if !inPlace {
+							if inPlace {
+								switcherClearing.Set(true)
+							} else {
 								phase.Set(clearingSignIn)
 							}
 							nextMount(nil)
@@ -650,12 +654,29 @@ func root(cx *core.Scope) core.Node {
 			}
 			return quickAskWorkspace{mountID: cur.id, client: cur.client, onAuthExpired: requireSignIn}
 		}, nil)
-		panel := openQuickAsk(cx, workspace.Get, appearance, showWindow, func(mountID uint64, route string, draft *sessionDraftEvent) {
-			cur := activeMount.GetUntracked()
-			if phase.GetUntracked() != online || cur.id != mountID || cur.client == nil {
-				return
-			}
-			host.openMainTarget(route, draft)
+		panel := openQuickAsk(cx, workspace.Get, appearance, quickAskHandlers{
+			showWindow: showWindow,
+			openMainTarget: func(mountID uint64, route string, draft *sessionDraftEvent) {
+				cur := activeMount.GetUntracked()
+				if phase.GetUntracked() != online || cur.id != mountID || cur.client == nil {
+					return
+				}
+				host.openMainTarget(route, draft)
+			},
+			saveArtifact: func(mountID uint64, msg hostMessage) {
+				cur := activeMount.GetUntracked()
+				if phase.GetUntracked() != online || cur.id != mountID || cur.client == nil || shell == nil {
+					return
+				}
+				shell.saveArtifact(msg.BotID, msg.ArtifactID, msg.Version, msg.Name)
+			},
+			previewArtifact: func(mountID uint64, artifactID string, version int) {
+				cur := activeMount.GetUntracked()
+				if phase.GetUntracked() != online || cur.id != mountID || cur.client == nil || shell == nil {
+					return
+				}
+				shell.previewArtifact(artifactID, version)
+			},
 		})
 		setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
 			if shell != nil {
