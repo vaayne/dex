@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext, useBotSettings } from "../lib/bot-scope";
 import { useChangeStream } from "../lib/change-stream";
 import { hasOpenOverlay, isPlainKey } from "../lib/keyboard";
+import { beginChatVisit } from "../lib/input-focus";
 import {
   isNativeThinShell,
   listenToThinShell,
@@ -142,6 +143,10 @@ export function QuickAskPage() {
   const visible = useQuickAskVisible();
   useSystemTheme(thinShell);
   useChangeStream(visible);
+
+  useLayoutEffect(() => {
+    if (visible) beginChatVisit();
+  }, [visible]);
 
   const bots = useQuery(listBotsOptions());
 

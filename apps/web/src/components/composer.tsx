@@ -4,7 +4,15 @@ import { listPromptsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { getPrompt } from "../api/generated/sdk.gen";
 import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import { type Attachments } from "../lib/attachments";
-import { hasOpenOverlay, isComposing, isPlainKey } from "../lib/keyboard";
+import { hasOpenOverlay, isComposing, isEditable, isPlainKey } from "../lib/keyboard";
+import {
+  allowsAutoFocus,
+  canClaimChatVisitFocus,
+  claimChatVisitFocus,
+  consumeChatVisitFocus,
+  currentChatVisit,
+} from "../lib/input-focus";
+import { useShortViewport } from "../lib/visual-viewport";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { DraftAttachment } from "./message-attachments";
 import { Button } from "./ui/button";
@@ -81,6 +89,7 @@ export function Composer({
   placeholder,
   commands,
   visible,
+  focusRequest = 0,
 }: {
   /** Actions inside the composer card. */
   controls?: ReactNode;
@@ -107,7 +116,10 @@ export function Composer({
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
   visible: boolean;
+  /** Monotonic counter for explicit desktop composer-reveal focus requests. */
+  focusRequest?: number;
 }) {
+  const shortViewport = useShortViewport();
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
@@ -195,25 +207,73 @@ export function Composer({
 
   const inputLabel = running ? (queueOnly ? "Queue a message…" : "Add to this run…") : placeholder;
 
-  // Focus once per visit. Stream changes must not move the caret.
-  const focusPending = useRef(true);
+  // Focus once per chat visit on non-touch inputs. Any user interaction during loading,
+  // an open overlay, or an already focused editable control cancels automatic focus.
   useEffect(() => {
-    if (!visible) {
-      focusPending.current = true;
+    if (!visible) return;
+
+    const targetVisit = currentChatVisit();
+
+    if (!allowsAutoFocus()) {
+      consumeChatVisitFocus(targetVisit);
 
       return;
     }
 
-    if (!focusPending.current || disabledReason) return;
+    if (disabledReason || !canClaimChatVisitFocus(targetVisit)) return;
 
     const frame = requestAnimationFrame(() => {
-      focusPending.current = false;
+      if (hasOpenOverlay() || isEditable(document.activeElement)) return;
 
-      if (!hasOpenOverlay()) area.current?.focus({ preventScroll: true });
+      if (claimChatVisitFocus(targetVisit)) area.current?.focus({ preventScroll: true });
     });
 
     return () => cancelAnimationFrame(frame);
   }, [visible, disabledReason]);
+
+  // Independent one-shot focus request when the user explicitly reveals the composer from a question card.
+  const lastFocusRequest = useRef(0);
+  useEffect(() => {
+    if (!visible || !focusRequest || focusRequest === lastFocusRequest.current) return;
+
+    if (!allowsAutoFocus()) {
+      lastFocusRequest.current = focusRequest;
+
+      return;
+    }
+
+    if (disabledReason) return;
+
+    let cancelled = false;
+
+    const cancel = () => {
+      cancelled = true;
+    };
+
+    document.addEventListener("pointerdown", cancel, { capture: true, passive: true });
+    document.addEventListener("keydown", cancel, { capture: true, passive: true });
+
+    const frame = requestAnimationFrame(() => {
+      document.removeEventListener("pointerdown", cancel, { capture: true });
+      document.removeEventListener("keydown", cancel, { capture: true });
+      lastFocusRequest.current = focusRequest;
+
+      if (cancelled || !allowsAutoFocus() || hasOpenOverlay() || isEditable(document.activeElement)) return;
+
+      area.current?.focus({ preventScroll: true });
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", cancel, { capture: true });
+      document.removeEventListener("keydown", cancel, { capture: true });
+    };
+  }, [visible, focusRequest, disabledReason]);
+
+  // Collapse expanded session settings if the viewport becomes short while typing so textarea + Send/Stop stay in one row.
+  useEffect(() => {
+    if (shortViewport && expanded && document.activeElement === area.current) setExpanded(false);
+  }, [shortViewport, expanded]);
 
   useLayoutEffect(() => {
     const element = area.current;
@@ -363,12 +423,13 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-dex-group border border-border bg-popover shadow-composer px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid max-h-[max(3.5rem,calc(var(--dex-app-height)-7rem))] grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-y-auto overscroll-contain rounded-dex-group border border-border bg-popover shadow-composer px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls &&
             (expandedSettings
               ? "grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center"
               : "grid-cols-[auto_minmax(0,1fr)_auto_auto]"),
-          "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:border-input @lg/composer:p-3",
+          !shortViewport &&
+            "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:border-input @lg/composer:p-3",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -376,7 +437,7 @@ export function Composer({
           // Three rows at most; more files scroll, so the composer stays usable on a phone.
           <ul
             aria-label="Attached files"
-            className="order-1 col-span-full -m-1 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
+            className="order-1 col-span-full -m-1 flex max-h-[min(9rem,calc(var(--dex-app-height)*0.2))] flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
           >
             {files.files.map((file) => (
               <DraftAttachment key={file.key} file={file} onRemove={() => files.remove(file.key)} />
@@ -398,7 +459,9 @@ export function Composer({
           ref={area}
           rows={1}
           className={cn(
-            "dex-composer-textarea dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-2.5 text-sm leading-6 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base @lg/composer:order-2 @lg/composer:col-span-full @lg/composer:min-h-[48px] @lg/composer:px-0.5 @lg/composer:py-0 @lg/composer:leading-5",
+            "dex-composer-textarea dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,calc(var(--dex-app-height)*0.28))] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-2.5 text-sm leading-6 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base",
+            !shortViewport &&
+              "@lg/composer:order-2 @lg/composer:col-span-full @lg/composer:min-h-[48px] @lg/composer:px-0.5 @lg/composer:py-0 @lg/composer:leading-5",
             expandedSettings ? "order-2 col-span-full" : "order-3 col-start-2",
           )}
           maxLength={32000}
@@ -409,6 +472,9 @@ export function Composer({
           aria-activedescendant={highlighted ? `${menuId}-${highlighted.name}` : undefined}
           value={text}
           disabled={!!disabledReason}
+          onFocus={() => {
+            if (shortViewport && expanded) setExpanded(false);
+          }}
           onChange={(e) => {
             expansion.current?.abort();
             expansion.current = null;
@@ -493,7 +559,9 @@ export function Composer({
               disabled={!canAttach}
               onClick={() => picker.current?.click()}
               className={cn(
-                "col-start-1 self-end shrink-0 rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground max-lg:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center",
+                "col-start-1 self-end shrink-0 rounded-dex-field text-muted-foreground hover:bg-accent hover:text-foreground max-lg:size-11 pointer-coarse:size-11",
+                !shortViewport &&
+                  "@lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center",
                 expandedSettings ? "order-4 self-center" : "order-2",
               )}
             >
@@ -526,7 +594,8 @@ export function Composer({
                   aria-label="Session settings"
                   title="Session settings"
                   className={cn(
-                    "order-4 self-end shrink-0 rounded-dex-field text-muted-foreground aria-expanded:bg-accent max-lg:size-11 pointer-coarse:size-11 @lg/composer:hidden",
+                    "order-4 self-end shrink-0 rounded-dex-field text-muted-foreground aria-expanded:bg-accent max-lg:size-11 pointer-coarse:size-11",
+                    !shortViewport && "@lg/composer:hidden",
                     expandedSettings ? "col-start-2 self-center" : "col-start-3",
                   )}
                 >
@@ -541,7 +610,9 @@ export function Composer({
               hidden={false}
               ref={settingsRegion}
               className={cn(
-                "dex-composer-controls min-w-0 flex-nowrap items-center justify-start gap-1 overflow-hidden @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:col-span-1 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center @lg/composer:border-t-0 @lg/composer:pt-0",
+                "dex-composer-controls min-w-0 flex-nowrap items-center justify-start gap-1 overflow-hidden",
+                !shortViewport &&
+                  "@lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:col-span-1 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center @lg/composer:border-t-0 @lg/composer:pt-0",
                 expandedSettings
                   ? "order-3 col-span-full flex min-h-9 border-t border-border/50 pt-1 max-lg:min-h-11 pointer-coarse:min-h-11"
                   : "hidden",
@@ -553,14 +624,18 @@ export function Composer({
         ) : null}
         <div
           className={cn(
-            "flex items-center justify-end gap-1 self-end @lg/composer:order-3 @lg/composer:col-start-3 @lg/composer:self-center",
+            "flex items-center justify-end gap-1 self-end",
+            !shortViewport && "@lg/composer:order-3 @lg/composer:col-start-3 @lg/composer:self-center",
             expandedSettings ? "order-5 self-center" : "order-5",
             controls ? "col-start-4" : "col-start-3",
           )}
         >
           {contextControl ? (
             <div
-              className={cn("shrink-0 items-center", expandedSettings ? "flex" : "hidden @lg/composer:flex")}
+              className={cn(
+                "shrink-0 items-center",
+                expandedSettings ? "flex" : shortViewport ? "hidden" : "hidden @lg/composer:flex",
+              )}
             >
               {contextControl}
             </div>
@@ -664,13 +739,16 @@ export function Composer({
               }
               disabled={command ? writesBlocked || pending : !canSend}
               className={cn(
-                "shrink-0 transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-lg:size-11 pointer-coarse:size-11 @lg/composer:h-8 @lg/composer:w-auto @lg/composer:px-3",
+                "shrink-0 transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-lg:size-11 pointer-coarse:size-11",
+                !shortViewport && "@lg/composer:h-8 @lg/composer:w-auto @lg/composer:px-3",
                 // A disabled button is gray, so the accent color always means "you can send".
                 !(canSend || command) && "bg-muted text-muted-foreground disabled:opacity-100",
               )}
             >
-              <ArrowUp className="size-4 @lg/composer:hidden" />
-              <span className="hidden text-xs font-medium @lg/composer:inline">Send</span>
+              <ArrowUp className={cn("size-4", !shortViewport && "@lg/composer:hidden")} />
+              <span className={cn("hidden text-xs font-medium", !shortViewport && "@lg/composer:inline")}>
+                Send
+              </span>
             </Button>
           )}
         </div>

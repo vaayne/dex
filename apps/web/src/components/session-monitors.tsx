@@ -601,7 +601,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
           )}
         </div>
         {inline && (
-          <div className="activity-details max-h-[min(38dvh,22rem)] overflow-y-auto overscroll-contain">
+          <div className="activity-details max-h-[min(calc(var(--dex-app-height)*0.38),22rem)] overflow-y-auto overscroll-contain">
             {details}
           </div>
         )}

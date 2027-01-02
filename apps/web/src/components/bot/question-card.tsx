@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SessionQuestion } from "../../api/generated/types.gen";
+import { hasOpenOverlay, isEditable } from "../../lib/keyboard";
+import { allowsAutoFocus, claimChatVisitFocus, currentChatVisit } from "../../lib/input-focus";
 import { InsetCard } from "../page";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -12,6 +14,7 @@ export function QuestionCard({
   botName = "the bot",
   pending,
   autoFocus = false,
+  focusUnclaimed = false,
   stoppable = false,
   stopPending = false,
   composerRevealed = false,
@@ -23,6 +26,8 @@ export function QuestionCard({
   botName?: string;
   pending: boolean;
   autoFocus?: boolean;
+  /** Hand focus to the card on desktop when hiding the composer leaves focus on document.body. */
+  focusUnclaimed?: boolean;
   stoppable?: boolean;
   stopPending?: boolean;
   composerRevealed?: boolean;
@@ -36,14 +41,25 @@ export function QuestionCard({
   const action = question.action;
 
   useEffect(() => {
-    if (!autoFocus) return;
+    if (!autoFocus || !allowsAutoFocus()) return;
 
+    const targetVisit = currentChatVisit();
     const card = cardRef.current;
 
     if (!card || card.contains(document.activeElement)) return;
 
-    card.focus({ preventScroll: true });
-  }, [autoFocus]);
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+
+      if (!allowsAutoFocus() || hasOpenOverlay() || isEditable(active) || card.contains(active)) return;
+
+      const unclaimed = focusUnclaimed && (active === null || active === document.body);
+
+      if (claimChatVisitFocus(targetVisit) || unclaimed) card.focus({ preventScroll: true });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [autoFocus, focusUnclaimed]);
 
   const title = action === "delete" ? "Needs you · Delete bot" : "Needs you · Question";
 

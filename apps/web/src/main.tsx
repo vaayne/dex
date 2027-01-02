@@ -29,6 +29,8 @@ import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { applyLayoutMode, getLayoutMode } from "./lib/layout";
+import { installInputFocusTracking } from "./lib/input-focus";
+import { applyVisualViewport } from "./lib/visual-viewport";
 import { SignIn } from "./components/sign-in";
 import { clearLegacyQueryCache, reportNativeAuthRequired, useSignedOut } from "./lib/session";
 import {
@@ -48,7 +50,12 @@ import {
   loadRunnersPage,
   loadTaskDetailPage,
 } from "./lib/route-preload";
-import { applyNativeShellClass, hasNativeBridge, isNativeWorkspace } from "./lib/native-host";
+import {
+  applyNativeShellClass,
+  hasNativeBridge,
+  hostCapabilities,
+  isNativeWorkspace,
+} from "./lib/native-host";
 import "./styles.css";
 
 const BoardPage = lazyRouteComponent(loadBoardPage, "BoardPage");
@@ -650,6 +657,10 @@ declare module "@tanstack/react-router" {
 applySavedTheme();
 
 applyLayoutMode();
+
+applyVisualViewport();
+
+installInputFocusTracking({ isHostTouch: () => hostCapabilities().touch });
 
 applySavedChatWidth();
 
